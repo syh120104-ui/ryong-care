@@ -28,6 +28,11 @@ env/
 .pytest_cache/
 .ipynb_checkpoints/
 .mypy_cache/
+/backend/data/processed/
+/backend/data/vector_db/
+
+# Clinical guideline PDFs (local only)
+/backend/data/guidelines/
 
 # 로컬 데이터 / 벡터DB / 모델 (용량이 크면 GitHub에 올리지 않기)
 *.sqlite3
