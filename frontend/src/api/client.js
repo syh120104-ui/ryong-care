@@ -1,0 +1,85 @@
+// 백엔드 연동 지점
+// - frontend/.env 에 VITE_USE_MOCK=false 를 넣으면 실제 백엔드(VITE_API_BASE)로 요청합니다.
+// - 설정이 없으면 아래의 가짜(mock) 응답으로 동작합니다.
+// - 요청/응답 형식은 docs/API.md 참고
+import { drugDB } from '../data/mock';
+
+export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+
+async function request(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  });
+  if (!res.ok) throw new Error(`API 오류 ${res.status}`);
+  return res.json();
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 증상 대화 — POST /chat
+ * 응답 예: { text, assessment?: { symptom, scale, score, prev, status }, sources?: [] }
+ */
+export async function sendChat(message, sessionId = 'demo') {
+  if (!USE_MOCK) {
+    return request('/chat', { method: 'POST', body: JSON.stringify({ session_id: sessionId, message }) });
+  }
+  await wait(900);
+  const t = message.replace(/\s/g, '');
+
+  if (/가슴이찢|의식|피를토|숨을못쉬/.test(t)) {
+    return {
+      emergency: true,
+      text: '⚠️ 응급 상황일 수 있어요. 지금 바로 119에 연락하거나 가까운 응급실을 방문하세요.',
+    };
+  }
+  if (/숨|호흡|헉헉/.test(t)) {
+    return {
+      text: '숨이 차시는군요. 조금 더 여쭤볼게요.\n평지를 걸을 때도 숨이 차서 멈춰야 하나요, 아니면 계단이나 언덕을 오를 때만 그런가요?',
+      followUp: ['계단 오를 때만 그래요', '평지 걷다가도 쉬어요', '옷 입을 때도 숨차요'],
+    };
+  }
+  if (/계단|평지|옷입/.test(t)) {
+    const score = /옷입/.test(t) ? 4 : /평지/.test(t) ? 3 : 1;
+    const status = score > 2 ? '악화' : score < 2 ? '호전' : '유지';
+    return {
+      text:
+        status === '악화'
+          ? '지난 기록(mMRC 2)보다 숨참이 심해졌어요. 처방받은 흡입기를 정확히 사용하고 계신지 확인해 주시고, 2~3일 내 호전이 없으면 외래 일정보다 일찍 병원에 방문하시길 권해요.'
+          : '지난 기록(mMRC 2)보다 좋아지셨어요! 지금처럼 하루 20~30분 가벼운 걷기를 유지해 보세요. 오늘 기록은 증상 추이에 저장해 둘게요.',
+      assessment: { symptom: '호흡곤란', scale: 'mMRC', score, prev: 2, status },
+      sources: ['대한결핵및호흡기학회 COPD 진료지침', '질병관리청 국가건강정보포털'],
+    };
+  }
+  if (/기침|가래/.test(t)) {
+    return {
+      text: '기침이 심해지셨군요. 가래 색깔이 평소와 다르게 노랗거나 초록색인가요? 열도 있으신가요?',
+      followUp: ['가래 색이 변했어요', '열은 없어요'],
+    };
+  }
+  if (/머리|두통/.test(t)) {
+    return {
+      text: '두통이 있으시군요. 오늘 혈압을 재보셨나요? 수치를 알려주시면 지난 기록과 비교해 드릴게요.',
+      followUp: ['145/90 이에요', '아직 안 쟀어요'],
+    };
+  }
+  return {
+    text: '말씀 감사해요! 오늘 컨디션을 기록해 둘게요. 혹시 새로 드시는 약이 있으면 "약 검토" 탭에서 함께 먹어도 되는지 확인해 보세요.',
+  };
+}
+
+/**
+ * 약 병용 검토 — GET /drugs/check?name=
+ * (약품명 → 주성분코드 → DUR 병용금기 → e약은요 주의사항)
+ */
+export async function checkDrug(name) {
+  if (!USE_MOCK) {
+    return request(`/drugs/check?name=${encodeURIComponent(name)}`);
+  }
+  await wait(800);
+  const key = Object.keys(drugDB).find((k) => name.includes(k) || k.includes(name));
+  if (!key) return { notFound: true, query: name };
+  return drugDB[key];
+}

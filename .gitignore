@@ -1,0 +1,37 @@
+# ===== 공통 =====
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.log
+
+# ===== Frontend (Node / Vite) =====
+node_modules/
+dist/
+dist-ssr/
+*.local
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ===== Backend (Python) =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.mypy_cache/
+
+# 로컬 데이터 / 벡터DB / 모델 (용량이 크면 GitHub에 올리지 않기)
+*.sqlite3
+*.db
+chroma_db/
+faiss_index/
+data/raw/
