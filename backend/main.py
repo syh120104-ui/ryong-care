@@ -1,5 +1,7 @@
 
+import logging
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -12,10 +14,20 @@ sys.path.insert(0, str(RAG_DIR))
 
 from generate import generate_answer
 from adapter import to_chat_response
-from .history_interface import get_conversation_history
+from history_interface import get_conversation_history
+from app.db.session import close_pool, open_pool
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        open_pool()
+    except Exception:
+        logging.getLogger(__name__).exception("DB 풀 초기화 실패 - DB 없이 기동합니다")
+    yield
+    close_pool()
 
 
-app = FastAPI(title="Ryong Care API")
+app = FastAPI(title="Ryong Care API", lifespan=lifespan)
 
 # 프론트엔드 개발 서버 접근 허용
 app.add_middleware(

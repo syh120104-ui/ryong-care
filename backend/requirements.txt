@@ -16,3 +16,10 @@ langchain-community==0.3.31
 
 # Package versions not explicitly pinned above must be verified against the
 # working developer environment before creating a reproducible lock file.
+
+# Database (Supabase PostgreSQL)
+psycopg[binary]
+psycopg-pool
+pydantic-settings
+pydantic
+pgvector
