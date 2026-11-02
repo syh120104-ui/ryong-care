@@ -1,0 +1,18 @@
+# Ryong Care backend — Python 3.11
+# Runtime: FastAPI, OpenAI RAG, ChromaDB
+fastapi
+uvicorn
+openai
+python-dotenv
+chromadb
+PyMuPDF
+
+# Local HTTP integration testing (FastAPI TestClient)
+httpx
+
+# RAG evaluation (not required for serving /chat)
+ragas==0.4.3
+langchain-community==0.3.31
+
+# Package versions not explicitly pinned above must be verified against the
+# working developer environment before creating a reproducible lock file.
