@@ -11,7 +11,6 @@ TITLE_MAX_LENGTH = 20
 def get_conversation_history(session_key: str, limit: int = 10) -> List[Dict[str, str]]:
     """
     LLM 프롬프트에 주입할 최근 대화 이력 조회 (오래된 순)
-    같은 턴의 두 메시지는 created_at 이 같으므로 id로 정렬
     """
     query = """
         SELECT m.sender_type, m.content
@@ -37,14 +36,14 @@ def save_chat_turn(
     follow_up: Optional[List[str]] = None,
     emergency: bool = False,
 ) -> None:
-    """질의와 응답을 한 트랜잭션으로 저장"""
+    """사용자 질의와 챗봇의 응답을 단일 트랜잭션으로 저장"""
     title = user_message[:TITLE_MAX_LENGTH]
     if len(user_message) > TITLE_MAX_LENGTH:
         title += "..."
 
     try:
         with get_db_context() as conn, conn.cursor() as cur:
-            # 1. 세션 확인 및 없으면 생성 (있으면 마지막 활동 시각만 갱신)
+            # 1. 세션이 없으면 새로 생성 (있으면 마지막 활동 시각(updated_at)만 갱신)
             cur.execute(
                 """
                 INSERT INTO chat_sessions (session_key, title)
@@ -66,7 +65,7 @@ def save_chat_turn(
                 (session_id, user_message),
             )
 
-            # 3. 응답 및 RAG 메타데이터 INSERT
+            # 3. 챗봇 응답 및 RAG 메타데이터(JSONB) INSERT
             cur.execute(
                 """
                 INSERT INTO chat_messages (
@@ -83,12 +82,16 @@ def save_chat_turn(
                     emergency,
                 ),
             )
+            # with문 종료 시 컨텍스트 매니저가 자동으로 트랜잭션을 commit
     except Exception:
         logger.exception("대화 턴 저장 실패 (session_key: %s)", session_key)
         raise
 
 def get_session_messages(session_key: str, limit: int = 200) -> List[Dict[str, Any]]:
-    """세션의 최근 메시지를 오래된 순으로 최대 limit개 가져오기"""
+    """
+    세션의 전체 대화 이력 조회
+    - 최근 limit개의 메시지만 가져온 뒤 오래된 순으로 재정렬
+    """
     query = """
         SELECT * FROM (
             SELECT

@@ -11,10 +11,10 @@ logger = logging.getLogger(__name__)
 
 def process_chat_message(session_id: str, message: str) -> ChatResponse:
     """사용자 질의를 받아 RAG 답변을 생성하고 세션 내역을 저장"""
-    # 1. 이전 대화 기록 조회 (실패 시 이력 없이 답하지 않고 예외 전파)
+    # 1. 이전 대화 기록 조회 
     history = get_conversation_history(session_id)
 
-    # 2. RAG 답변 생성
+    # 2. RAG 기반 답변 생성
     rag_result = generate_answer(
         question=message,
         top_k=3,
@@ -28,8 +28,7 @@ def process_chat_message(session_id: str, message: str) -> ChatResponse:
     follow_up_list = base_response.get("followUp") or base_response.get("follow_up", [])
     is_emergency = base_response.get("emergency", False)
 
-    # 3. DB에 질의/응답 턴 저장
-    # 이미 생성한 답변을 버리면 재시도 시 LLM 비용이 중복되므로, 저장 실패는 기록만 하고 응답은 돌려준다.
+    # 3. DB에 질의-응답 턴 저장
     try:
         save_chat_turn(
             session_key=session_id,
@@ -43,7 +42,7 @@ def process_chat_message(session_id: str, message: str) -> ChatResponse:
     except Exception:
         logger.error("답변은 생성됐으나 저장에 실패했습니다 (session_key: %s)", session_id)
 
-    # 4. 응답 객체 반환
+    # 4. 응답 스키마 반환
     return ChatResponse(
         text=rag_text,
         assessment=assessment_data,
@@ -54,5 +53,5 @@ def process_chat_message(session_id: str, message: str) -> ChatResponse:
 
 
 def fetch_chat_history(session_id: str) -> List[ChatHistoryItem]:
-    """해당 세션의 최근 대화 내역 조회"""
+    """해당 세션의 전체 대화 내역 조회"""
     return get_session_messages(session_id)

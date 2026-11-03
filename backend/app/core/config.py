@@ -7,17 +7,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 class Settings(BaseSettings):
-    DATABASE_URL: SecretStr
-    DB_POOL_MIN_SIZE: int = 1
-    DB_POOL_MAX_SIZE: int = 10
-    DB_POOL_TIMEOUT: float = 5.0
+    # 데이터베이스 연결 및 커넥션 풀 설정
+    DATABASE_URL: SecretStr         # 로그 출력 시 비밀번호/접속 URL 마스킹
+    DB_POOL_MIN_SIZE: int = 1       # 유지할 최소 커넥션 수
+    DB_POOL_MAX_SIZE: int = 10      # 허용할 최대 동시 커넥션 수 
+    DB_POOL_TIMEOUT: float = 5.0    # 커넥션을 얻기 위해 대기하는 최대 초  
 
     LLM_API_KEY: SecretStr
     LLM_MODEL: str = "gpt-4o-mini"
 
+    # 네트워크 및 보안 설정
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
-    # 클라이언트(IP)당 분당 /chat POST 허용 횟수
-    CHAT_RATE_LIMIT_PER_MINUTE: int = 20
+    CHAT_RATE_LIMIT_PER_MINUTE: int = 20    # 클라이언트(IP) 당 1분간 허용할 최대 /chat 호출 수 
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,

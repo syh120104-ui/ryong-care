@@ -35,6 +35,7 @@ def home():
 
 @app.get("/health")
 def health():
+    """DB 연결 상태 체크 엔드포인트"""
     try:
         with get_db_context() as conn:
             conn.execute("SELECT 1")

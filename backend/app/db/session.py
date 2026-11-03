@@ -11,7 +11,7 @@ _pool: ConnectionPool | None = None
 
 
 def open_pool() -> ConnectionPool:
-    """앱 시작 시(lifespan) 한 번 호출"""
+    """앱 시작 시(lifespan startup) 커넥션 풀 초기화 및 오픈"""
     global _pool
     if _pool is None:
         settings = get_settings()
@@ -32,6 +32,7 @@ def open_pool() -> ConnectionPool:
 
 
 def close_pool() -> None:
+    """앱 종료 시(lifespan shutdown) DB 커넥션 닫기"""
     global _pool
     if _pool is not None:
         _pool.close()
@@ -40,7 +41,10 @@ def close_pool() -> None:
 
 @contextmanager
 def get_db_context() -> Generator[psycopg.Connection]:
-    """정상이면 commit, 예외면 rollback 후 풀에 반환"""
+    """
+    chat_crud.py의 save_chat_turn 함수의 with문이 정상 종료되면 commit, 
+    예외 발생 시 rollback 후 풀에 반환
+    """
     if _pool is None:
         raise RuntimeError("DB 풀이 초기화되지 않았습니다. open_pool()을 먼저 호출하세요.")
     with _pool.connection() as conn:
