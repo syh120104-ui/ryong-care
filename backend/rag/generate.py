@@ -6,8 +6,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from search import search_documents
-from adapter import format_conversation_history
+from .search import search_documents
+from .adapter import format_conversation_history
 
 # API 키 불러오기
 BACKEND_DIR = Path(__file__).resolve().parent.parent
