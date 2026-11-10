@@ -46,34 +46,56 @@
 
 ---
 
-## 2. 일반의약품 병용 검토 — `GET /drugs/check?name={약품명}`
+## 2. 일반의약품 병용 검토 — `GET /drugs/check`
 
-처리 흐름: 약품명 조회 → 주성분코드 확인 → DUR 병용금기 확인 → e약은요 주의사항 조회
+구현: `backend/app/services/drug_service.py`, `backend/app/routers/drug_router.py` (식약처 e약은요 + DUR 품목정보 API, 설명: `backend/DRUG_README.md`)
+처리 흐름: 약품명 → 품목 찾기(e약은요, 없으면 DUR 품목정보) → 성분 확인 → DUR 병용금기 → 노인주의(65세 이상) → e약은요 주의사항·상호작용 문구 확인
+
+### 요청 (쿼리 파라미터)
+| 이름 | 필수 | 예 | 설명 |
+|---|---|---|---|
+| `name` | O | `판콜` | 새로 먹으려는 약 이름 |
+| `current` | X | `암로디핀,티오트로피움` | 복용 중인 약 성분(또는 제품명), 쉼표 구분 |
+| `age` | X | `72` | 65 이상이면 노인주의 확인 |
+| `conditions` | X | `고혈압,COPD` | 기저질환, 쉼표 구분 → 주의사항 문구에서 언급 확인 |
 
 ### 응답 (찾은 경우)
 ```json
 {
-  "product": "타이레놀정 500mg",
-  "ingredient": "아세트아미노펜",
-  "code": "B101",
-  "level": "safe",
-  "title": "함께 복용 가능",
-  "summary": "현재 복용 중인 약과 병용금기·중복 성분이 확인되지 않았어요.",
-  "cautions": ["1일 최대 4,000mg(8정)을 넘기지 마세요."],
-  "sources": ["식약처 DUR 병용금기 조회", "e약은요 의약품개요정보"]
+  "query": "판콜",
+  "product": "판콜에이내복액",
+  "company": "동화약품(주)",
+  "ingredient": "아세트아미노펜/클로르페니라민말레산염/dl-메틸에페드린염산염",
+  "code": "품목기준코드(itemSeq)",
+  "level": "caution",
+  "title": "주의 필요",
+  "summary": "병용금기는 확인되지 않았지만, 내 상황에서 주의할 내용이 있어요.",
+  "cautions": ["[노인주의] 72세: ...", "[질환 주의] 고혈압: ...", "복용 전 약사·의사와 상담하세요."],
+  "interactions": [{"type": "노인주의", "with": "72세", "reason": "...", "source": "식약처 DUR 품목정보 (노인주의)"}],
+  "checkedAgainst": ["암로디핀", "티오트로피움"],
+  "candidates": ["비슷한 이름의 다른 제품"],
+  "sources": ["식약처 DUR 품목정보 (병용금기)", "식약처 DUR 품목정보 (노인주의)", "식약처 의약품개요정보 (e약은요)"]
 }
 ```
 
-| `level` | 화면 표시 |
-|---|---|
-| `"safe"` | 초록 · 함께 복용 가능 |
-| `"caution"` | 주황 · 주의 필요 |
-| `"danger"` | 빨강 · 복용 전 상담 필요 |
+| `level` | 판정 기준 | 화면 표시 |
+|---|---|---|
+| `"danger"` | 복용 중인 약 성분과 DUR 병용금기 확인 | 빨강 · 복용 전 상담 필요 |
+| `"caution"` | 노인주의 / 같은 성분 중복 / 주의사항에 내 질환·약 언급 | 주황 · 주의 필요 |
+| `"safe"` | 위 항목이 하나도 확인되지 않음 | 초록 · **확인된 병용금기 없음** ("안전"이라고 단정하지 않음) |
+| `"unknown"` | 식약처 API 호출 실패 (인증키·네트워크 등) | 회색 · 지금은 확인할 수 없어요 (safe로 처리하지 않음) |
+
+`interactions[].type`: `병용금기` · `노인주의` · `성분 중복` · `질환 주의` · `상호작용`
 
 ### 응답 (못 찾은 경우)
 ```json
 { "notFound": true, "query": "입력한 약품명" }
 ```
+
+### LLM Tool Calling (LangGraph 연동용)
+- 스키마: `app.services.drug_service.TOOL_SCHEMA` (함수 이름 `check_drug_interaction`, 인자 `drug_name`, `current_meds`, `age`, `conditions`)
+- 실행: `app.services.drug_service.run_tool(arguments)` → 위 응답과 같은 dict
+- LangChain 도구: `app.services.drug_service.as_langchain_tool()`
 
 ---
 
