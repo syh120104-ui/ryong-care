@@ -122,6 +122,15 @@ def test_caution_for_elderly_and_condition_text():
     assert "식약처 DUR 품목정보 (노인주의)" in r["sources"]
 
 
+def test_copd_not_triggered_by_aspirin_asthma():
+    # 타이레놀 실제 주의사항 문구: '아스피린 천식' 은 COPD 와 관계없다 → COPD 주의로 잡으면 안 됨
+    easy = {**EASY["타이레놀"][0], "atpnQesitm": "심장기능저하 환자, 아스피린 천식(비스테로이드성 소염제에 의한 천식발작 유발) 환자 또는 경험자는 상의하십시오."}
+    client = FakeClient()
+    client.search_easy_drug = lambda item_name, rows=10: [easy]
+    r = check_drug("타이레놀", conditions=["만성폐쇄성폐질환"], client=client)
+    assert r["level"] == "safe"
+
+
 def test_elderly_not_checked_under_65():
     client = FakeClient()
     check_drug("판콜", age=40, client=client)
