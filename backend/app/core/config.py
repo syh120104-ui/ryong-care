@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     LLM_API_KEY: SecretStr
     LLM_MODEL: str = "gpt-4o-mini"
 
+    # 공공데이터포털 식약처 API (e약은요 / DUR) — 마이페이지의 Decoding 키
+    DATA_GO_KR_SERVICE_KEY: SecretStr | None = None
+
     # 네트워크 및 보안 설정
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
     CHAT_RATE_LIMIT_PER_MINUTE: int = 20    # 클라이언트(IP) 당 1분간 허용할 최대 /chat 호출 수 
