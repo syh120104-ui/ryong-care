@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.db.session import close_pool, get_db_context, open_pool
-from app.routers import chat_router
+from app.routers import chat_router, drug_router
 
 
 @asynccontextmanager
@@ -26,6 +26,7 @@ app.add_middleware(
 )
 
 app.include_router(chat_router.router)
+app.include_router(drug_router.router)  # GET /drugs/check — 일반의약품 병용 검토
 
 
 @app.get("/")

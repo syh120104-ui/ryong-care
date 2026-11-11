@@ -71,12 +71,25 @@ export async function sendChat(message, sessionId = 'demo') {
 }
 
 /**
- * 약 병용 검토 — GET /drugs/check?name=
- * (약품명 → 주성분코드 → DUR 병용금기 → e약은요 주의사항)
+ * 약 병용 검토 — GET /drugs/check?name=&current=&age=&conditions=
+ * (약품명 → 품목·성분 → DUR 병용금기·노인주의 → e약은요 주의사항)
+ * opts: { current: ['암로디핀', ...], age: 72, conditions: ['고혈압', 'COPD'] }
  */
-export async function checkDrug(name) {
+export async function checkDrug(name, opts = {}) {
   if (!USE_MOCK) {
-    return request(`/drugs/check?name=${encodeURIComponent(name)}`);
+    const q = new URLSearchParams({ name });
+    if (opts.current?.length) q.set('current', opts.current.join(','));
+    if (opts.age != null) q.set('age', String(opts.age));
+    if (opts.conditions?.length) q.set('conditions', opts.conditions.join(','));
+    try {
+      return await request(`/drugs/check?${q.toString()}`);
+    } catch {
+      return {
+        query: name, level: 'unknown', title: '지금은 확인할 수 없어요',
+        summary: '서버에 연결하지 못했어요. 함께 복용해도 되는지는 약사·의사와 상담해 주세요.',
+        cautions: [], sources: [],
+      };
+    }
   }
   await wait(800);
   const key = Object.keys(drugDB).find((k) => name.includes(k) || k.includes(name));

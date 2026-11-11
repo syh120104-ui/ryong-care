@@ -229,6 +229,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .drug-result.safe { background: var(--good-bg); border-color: #bfe6d5; --c: var(--good); }
 .drug-result.caution { background: var(--warn-bg); border-color: #f3d9a8; --c: var(--warn); }
 .drug-result.danger { background: var(--bad-bg); border-color: #f5c2c2; --c: var(--bad); }
+.drug-result.unknown { background: #eef1f6; border-color: #d3d9e4; --c: var(--text-sub); }
 .drug-result-head { display: flex; gap: 12px; align-items: center; color: var(--c); }
 .drug-level { font-size: 1.25rem; font-weight: 800; }
 .drug-product { color: var(--text); font-weight: 600; font-size: 0.9375rem; }

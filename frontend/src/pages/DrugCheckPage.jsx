@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Search, CheckCircle2, AlertTriangle, XCircle, Pill, FileText, Loader2, Info,
+  Search, CheckCircle2, AlertTriangle, XCircle, HelpCircle, Pill, FileText, Loader2, Info,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import { demoUser, recentDrugSearches } from '../data/mock';
@@ -10,9 +10,17 @@ const LEVEL = {
   safe: { cls: 'safe', Icon: CheckCircle2 },
   caution: { cls: 'caution', Icon: AlertTriangle },
   danger: { cls: 'danger', Icon: XCircle },
+  unknown: { cls: 'unknown', Icon: HelpCircle }, // 식약처 API를 못 불러온 경우 (안전으로 처리하지 않음)
 };
 
-const STEPS = ['약품명 조회', '주성분코드 확인', 'DUR 병용금기 확인', '주의사항 조회'];
+const STEPS = ['약품명 조회', '성분 확인', 'DUR 병용금기·노인주의', '주의사항 조회'];
+
+// 내 정보(현재는 데모 사용자)의 복용 약·나이·질환을 함께 보내 검토
+const checkOptions = () => ({
+  current: demoUser.medications.map((m) => m.ingredient),
+  age: demoUser.age,
+  conditions: demoUser.conditions.map((c) => c.name.replace(/\(.*\)/, '').trim()),
+});
 
 export default function DrugCheckPage() {
   const [query, setQuery] = useState('');
@@ -25,7 +33,7 @@ export default function DrugCheckPage() {
     setQuery(q);
     setLoading(true);
     setResult(null);
-    const r = await checkDrug(q);
+    const r = await checkDrug(q, checkOptions());
     setResult(r);
     setLoading(false);
   }
@@ -118,25 +126,35 @@ export default function DrugCheckPage() {
 }
 
 function DrugResult({ r }) {
-  const { cls, Icon } = LEVEL[r.level];
+  const { cls, Icon } = LEVEL[r.level] ?? LEVEL.unknown;
   return (
     <div className={`drug-result ${cls}`}>
       <div className="drug-result-head">
         <Icon size={28} />
         <div>
           <div className="drug-level">{r.title}</div>
-          <div className="drug-product">{r.product} <span>· {r.ingredient}</span></div>
+          <div className="drug-product">
+            {r.product ?? r.query}
+            {r.ingredient && <span> · {r.ingredient}</span>}
+          </div>
         </div>
       </div>
       <p className="drug-summary">{r.summary}</p>
       <ul className="caution-list">
-        {r.cautions.map((c) => (
+        {(r.cautions ?? []).map((c) => (
           <li key={c}>{c}</li>
         ))}
       </ul>
-      <div className="sources">
-        <FileText size={14} /> 근거: {r.sources.join(' · ')}
-      </div>
+      {r.candidates?.length > 0 && (
+        <p className="hint">
+          <Info size={14} /> 찾는 약이 아니면 정확한 제품명으로 다시 검색하세요: {r.candidates.slice(0, 3).join(', ')}
+        </p>
+      )}
+      {r.sources?.length > 0 && (
+        <div className="sources">
+          <FileText size={14} /> 근거: {r.sources.join(' · ')}
+        </div>
+      )}
     </div>
   );
 }
