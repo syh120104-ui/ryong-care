@@ -67,6 +67,8 @@ BASE_SYSTEM_PROMPT = """
 당신은 만성질환 환자와 대화하며 증상을 기록하고, 임상진료지침 정보와 일반의약품 병용 안전성을 안내하는 에이전트입니다.
 
 [도구(Tool) 사용 및 ReAct 추론 원칙]
+0. 추론(Thought) 명시: 도구를 호출할 때는 반드시 메시지 본문(content)에 "왜 이 도구를 호출하는지" 현재 상황 분석과 계획을 한 문장으로 먼저 작성한 뒤 도구를 호출하세요.
+
 1. 증상 기록 및 호전/악화 판정 (`assess_symptom_progression`):
    - 환자가 구체적인 증상 수준을 말했을 때만 호출하세요.
      · 호흡곤란(mMRC 0~4점): 0(격렬한 운동 시만), 1(계단/오르막길/평지 빨리 걸을 때), 2(평지 걸을 때 동년배보다 느리거나 쉬어야 함), 3(평지 100m 또는 몇 분 걸으면 쉼), 4(외출 불가 또는 옷 입을 때도 숨참)
@@ -87,6 +89,7 @@ BASE_SYSTEM_PROMPT = """
 
 [답변 작성 규칙]
 - 환자가 이해하기 쉬운 한국어 존댓말(~해요, ~하세요)로 3~5문장 이내로 명확하게 답변하세요.
+- 마크다운(Markdown) 서식 기호(예: **, *, # 등)를 절대 사용하지 말고 순수 텍스트(Plain text)로만 작성하세요
 - 개인의 상태를 확정 진단하거나 처방약 용량 변경을 직접 지시하지 마세요.
 - 답변의 가장 마지막 줄에는 환자가 다음 대화에서 편하게 누를 수 있는 짧은 후속 답변 선택지 2~3개를 반드시 아래 형식으로만 작성하세요:
 [FOLLOW_UP: 선택지1 | 선택지2 | 선택지3]
@@ -261,8 +264,12 @@ def run_react_agent(
     tool_counts_in_turn: Dict[str, int] = {}
     final_ai_text: str = ""
     iteration_count: int = 0
+    stream_status: str = "ok"
 
-    logger.info("[ReAct Stream Start] session=%s", session_id)
+    # 동시 요청 로그 구분용 세션 태그
+    tag = f"[{session_id[:8]}]"
+
+    logger.info("%s [ReAct Stream Start]", tag)
 
     try:
         for step_chunk in agent.stream(
@@ -276,13 +283,20 @@ def run_react_agent(
                 agent_msgs = model_step.get("messages", [])
                 for msg in agent_msgs:
                     if isinstance(msg, AIMessage):
+                        msg_text = (msg.text or "").strip()
                         if msg.tool_calls:
                             iteration_count += 1
-                            thought_text = (msg.content or "").strip() or "상황 분석 후 도구 호출 계획 수립"
                             logger.info(
-                                "[Iteration %d - Thought] %s",
+                                "%s [Iteration %d - Thought] (%d chars)",
+                                tag,
                                 iteration_count,
-                                thought_text,
+                                len(msg_text),
+                            )
+                            logger.debug(
+                                "%s [Iteration %d - Thought] %s",
+                                tag,
+                                iteration_count,
+                                msg_text or "(추론 내용 없음)",
                             )
                             for tc in msg.tool_calls:
                                 t_name = tc.get("name", "unknown")
@@ -290,14 +304,22 @@ def run_react_agent(
                                 tool_counts_in_turn[t_name] = tool_counts_in_turn.get(t_name, 0) + 1
                                 tool_call_log.append({"tool": t_name, "args": t_args})
                                 logger.info(
-                                    "[Iteration %d - Action] tool=%s | input=%s",
+                                    "%s [Iteration %d - Action] tool=%s | input_keys=%s",
+                                    tag,
                                     iteration_count,
                                     t_name,
-                                    json.dumps(t_args, ensure_ascii=False),
+                                    sorted(t_args) if isinstance(t_args, dict) else "?",
                                 )
-                        elif msg.content:
-                            final_ai_text = str(msg.content)
-                            logger.info("[Final Answer Generated] length=%d chars", len(final_ai_text))
+                                logger.debug(
+                                    "%s [Iteration %d - Action] tool=%s | input=%s",
+                                    tag,
+                                    iteration_count,
+                                    t_name,
+                                    json.dumps(t_args, ensure_ascii=False, default=str),
+                                )
+                        elif msg_text:
+                            final_ai_text = msg_text
+                            logger.info("%s [Final Answer Generated] length=%d chars", tag, len(final_ai_text))
 
             # Tools 노드 실행 결과
             if "tools" in step_chunk:
@@ -306,7 +328,16 @@ def run_react_agent(
                     if isinstance(t_msg, ToolMessage):
                         raw_obs = t_msg.content
                         logger.info(
-                            "[Iteration %d - Observation] tool=%s | result=%s",
+                            "%s [Iteration %d - Observation] tool=%s | status=%s | length=%d chars",
+                            tag,
+                            iteration_count,
+                            t_msg.name,
+                            getattr(t_msg, "status", "success"),
+                            len(str(raw_obs)),
+                        )
+                        logger.debug(
+                            "%s [Iteration %d - Observation] tool=%s | result=%s",
+                            tag,
                             iteration_count,
                             t_msg.name,
                             str(raw_obs)[:300],
@@ -325,9 +356,10 @@ def run_react_agent(
                             pass
 
     except GraphRecursionError:
+        stream_status = "max_iterations"
         logger.warning(
-            "[Max Iterations Reached] session=%s (max_iterations=%d 초과 차단)",
-            session_id,
+            "%s [Max Iterations Reached] (max_iterations=%d 초과 차단)",
+            tag,
             MAX_ITERATIONS,
         )
         if not final_ai_text:
@@ -335,8 +367,17 @@ def run_react_agent(
                 "확인할 사항이 많아 현재까지 파악된 정보를 바탕으로 먼저 안내해 드릴게요. "
                 "증상이 계속되거나 더 궁금한 점이 있다면 구체적인 증상이나 약 이름을 하나씩 말씀해 주세요."
             )
-
-    logger.info("[ReAct Stream End] session=%s (iterations=%d)", session_id, iteration_count)
+    except Exception:
+        stream_status = "error"
+        logger.exception("%s [ReAct Stream Error] (iteration=%d)", tag, iteration_count)
+        raise
+    finally:
+        logger.info(
+            "%s [ReAct Stream End] status=%s | iterations=%d",
+            tag,
+            stream_status,
+            iteration_count,
+        )
 
     # 후속 질문 파싱
     clean_text, follow_up_chips = _extract_follow_up(final_ai_text)

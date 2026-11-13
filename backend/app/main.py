@@ -1,3 +1,5 @@
+import logging
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -6,6 +8,26 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.db.session import close_pool, get_db_context, open_pool
 from app.routers import chat_router, drug_router
+
+def setup_app_logging() -> None:
+    level = getattr(logging, get_settings().LOG_LEVEL.upper(), None)
+    if not isinstance(level, int):
+        level = logging.INFO
+
+    app_logger = logging.getLogger("app")
+    app_logger.setLevel(level)
+    app_logger.propagate = False
+
+    if not app_logger.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        formatter = logging.Formatter(
+            fmt="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
+            datefmt="%H:%M:%S",
+        )
+        handler.setFormatter(formatter)
+        app_logger.addHandler(handler)
+
+setup_app_logging()
 
 
 @asynccontextmanager
