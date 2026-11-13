@@ -12,7 +12,7 @@ class Assessment(BaseModel):
     symptom: str # 증상명
     scale: str   # 평가 지표/단위
     score: int   # 현재 측정 점수
-    prev: int    # 직전 기록 점수
+    prev: Optional[int] = None    # 직전 기록 점수
     status: str  # 상태 변화
 
 

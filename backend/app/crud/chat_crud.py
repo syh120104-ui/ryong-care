@@ -27,6 +27,32 @@ def get_conversation_history(session_key: str, limit: int = 10) -> List[Dict[str
     # 최신순으로 가져왔으므로 오래된 순으로 다시 정렬
     return [{"role": row["sender_type"], "content": row["content"]} for row in reversed(rows)]
 
+
+def get_latest_symptom_score(session_key: str, scale: str) -> Optional[int]:
+    """
+    세션에서 특정 척도(scale)의 직전 점수(score)를 조회
+    """
+    query = """
+        SELECT (m.assessment->>'score')::int AS score
+        FROM chat_messages m
+        JOIN chat_sessions s ON m.session_id = s.id
+        WHERE s.session_key = %s
+          AND m.sender_type = 'assistant'
+          AND m.assessment IS NOT NULL
+          AND m.assessment->>'scale' = %s
+        ORDER BY m.id DESC
+        LIMIT 1;
+    """
+    try:
+        with get_db_context() as conn, conn.cursor() as cur:
+            cur.execute(query, (session_key, scale))
+            row = cur.fetchone()
+        return int(row["score"]) if row and row.get("score") is not None else None
+    except Exception:
+        logger.warning("직전 증상 점수 조회 실패 (session_key: %s, scale: %s)", session_key, scale)
+        return None
+
+
 def save_chat_turn(
     session_key: str,
     user_message: str,
