@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import logging
 import re
-from collections import defaultdict
+import threading
+import time
+from collections import OrderedDict
 from typing import Any, Dict, List, Literal, Optional
 
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool, ToolException, tool
 from pydantic import BaseModel, Field
 
 from app.crud.chat_crud import get_latest_symptom_score
@@ -16,17 +18,29 @@ from rag.search import search_documents
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PREV_SCORES: Dict[str, int] = {
-    "mMRC": 2,
-    "NRS": 3,
-    "BP": 138,
-}
-
 # 세션별 In-Memory RAG 검색 캐시 및 호출 통계
-_SESSION_RAG_CACHE: Dict[str, Dict[str, Dict[str, Any]]] = defaultdict(dict)
-_SESSION_STATS: Dict[str, Dict[str, int]] = defaultdict(
-    lambda: {"total_queries": 0, "cache_hits": 0}
-)
+_RAG_CACHE_MAX_SESSIONS = 500
+_RAG_CACHE_TTL_SECONDS = 60 * 60
+_rag_cache_lock = threading.Lock()
+_SESSION_RAG_CACHE: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+
+
+def _get_session_cache(session_id: str) -> Dict[str, Any]:
+    now = time.monotonic()
+    with _rag_cache_lock:
+        bucket = _SESSION_RAG_CACHE.get(session_id)
+        if bucket is None or now - bucket["updated_at"] > _RAG_CACHE_TTL_SECONDS:
+            bucket = {
+                "updated_at": now,
+                "entries": {},
+                "stats": {"total_queries": 0, "cache_hits": 0},
+            }
+            _SESSION_RAG_CACHE[session_id] = bucket
+        bucket["updated_at"] = now
+        _SESSION_RAG_CACHE.move_to_end(session_id)
+        while len(_SESSION_RAG_CACHE) > _RAG_CACHE_MAX_SESSIONS:
+            _SESSION_RAG_CACHE.popitem(last=False)
+        return bucket
 
 def _normalize_query(query: str, disease: Optional[str]) -> str:
     """동일 세션 내 중복 쿼리 판정을 위한 정규화 키 생성"""
@@ -59,7 +73,6 @@ class AssessSymptomInput(BaseModel):
 @tool(
     "assess_symptom_progression",
     args_schema=AssessSymptomInput,
-    handle_tool_error=True,
 )
 def assess_symptom_progression(
     symptom: str,
@@ -70,15 +83,15 @@ def assess_symptom_progression(
     """
     환자의 주관적인 증상 묘사를 표준 의학 척도(mMRC, NRS, BP) 점수로 변환한 뒤
     DB에 저장된 환자의 직전 증상 점수와 비교하여 '호전', '악화', '유지'를 판정
-    - 환자가 구체적인 증상 정도(예: 계단 오를 때만 숨참, 평지 걷다가도 쉼, 혈압 145/90 등)를 말했을 때만 호출
+    - 환자가 구체적인 증상 정도를 말했을 때만 호출
     """
     # 1. 척도별 점수 범위 검증
     if scale == "mMRC" and not (0 <= current_score <= 4):
-        raise ValueError("mMRC 점수는 0에서 4 사이의 정수여야 합니다.")
+        raise ToolException("mMRC 점수는 0에서 4 사이의 정수여야 합니다.")
     if scale == "NRS" and not (0 <= current_score <= 10):
-        raise ValueError("NRS 통증 점수는 0에서 10 사이의 정수여야 합니다.")
+        raise ToolException("NRS 통증 점수는 0에서 10 사이의 정수여야 합니다.")
     if scale == "BP" and not (50 <= current_score <= 300):
-        raise ValueError("BP(수축기 혈압)는 50에서 300 사이의 정수(mmHg)여야 합니다.")
+        raise ToolException("BP(수축기 혈압)는 50에서 300 사이의 정수(mmHg)여야 합니다.")
 
     # 2. RunnableConfig에서 session_id 추출
     configurable = config.get("configurable") or {}
@@ -88,13 +101,13 @@ def assess_symptom_progression(
         or "demo"
     )
 
-    # 3. DB에서 직전 증상 점수 조회 (없으면 기본값 사용)
+    # 3. DB에서 직전 증상 점수 조회 (없으면 비교 없이 첫 기록으로 처리)
     prev_score = get_latest_symptom_score(session_id, scale)
-    if prev_score is None:
-        prev_score = DEFAULT_PREV_SCORES.get(scale, current_score)
 
-    # 4. 직전 수치 대비 호전/악화/유지 판정 
-    if current_score > prev_score:
+    # 4. 직전 수치 대비 호전/악화/유지 판정
+    if prev_score is None:
+        status = "첫 기록"
+    elif current_score > prev_score:
         status = "악화"
     elif current_score < prev_score:
         status = "호전"
@@ -139,7 +152,6 @@ class SearchGuidelinesInput(BaseModel):
 @tool(
     "search_clinical_guidelines",
     args_schema=SearchGuidelinesInput,
-    handle_tool_error=True,
 )
 def search_clinical_guidelines(
     query: str,
@@ -159,12 +171,13 @@ def search_clinical_guidelines(
     )
 
     cache_key = _normalize_query(query, disease)
-    _SESSION_STATS[session_id]["total_queries"] += 1
+    session_cache = _get_session_cache(session_id)
+    session_cache["stats"]["total_queries"] += 1
 
     # 1. 동일 세션 내 중복 쿼리 캐시 확인
-    if cache_key in _SESSION_RAG_CACHE[session_id]:
-        _SESSION_STATS[session_id]["cache_hits"] += 1
-        cached = _SESSION_RAG_CACHE[session_id][cache_key]
+    if cache_key in session_cache["entries"]:
+        session_cache["stats"]["cache_hits"] += 1
+        cached = session_cache["entries"][cache_key]
         logger.info("[RAG Cache Hit] session=%s, query='%s'", session_id, query)
         return {
             **cached,
@@ -172,7 +185,11 @@ def search_clinical_guidelines(
         }
 
     # 2. ChromaDB 코사인 유사도 상위 3개 청크 추출
-    docs = search_documents(question=query, disease=disease, top_k=3)
+    try:
+        docs = search_documents(question=query, disease=disease, top_k=3)
+    except Exception as exc:
+        logger.warning("진료지침 검색 실패 (session=%s, query='%s')", session_id, query, exc_info=True)
+        raise ToolException("진료지침 검색에 일시적으로 실패했습니다. 검색 결과 없이 일반적인 안내만 제공하세요.") from exc
     sources = format_sources(docs)
 
     formatted_chunks = [
@@ -196,7 +213,7 @@ def search_clinical_guidelines(
     }
 
     # 3. 세션 캐시에 저장
-    _SESSION_RAG_CACHE[session_id][cache_key] = payload
+    session_cache["entries"][cache_key] = payload
     return payload
 
 
@@ -228,6 +245,8 @@ def get_agent_tools() -> List[BaseTool]:
     check_drug_safety = as_langchain_tool()
     check_drug_safety.args_schema = DrugCheckInput
     check_drug_safety.handle_tool_error = True
+    assess_symptom_progression.handle_tool_error = True
+    search_clinical_guidelines.handle_tool_error = True
     return [
         assess_symptom_progression,
         search_clinical_guidelines,
