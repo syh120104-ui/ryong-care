@@ -21,7 +21,9 @@ class Settings(BaseSettings):
 
     # 네트워크 및 보안 설정
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
-    CHAT_RATE_LIMIT_PER_MINUTE: int = 20    # 클라이언트(IP) 당 1분간 허용할 최대 /chat 호출 수 
+    CHAT_RATE_LIMIT_PER_MINUTE: int = 20    # 클라이언트(IP) 당 1분간 허용할 최대 /chat 호출 수
+
+    LOG_LEVEL: str = "INFO"
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,

@@ -23,3 +23,9 @@ psycopg-pool
 pydantic-settings
 pydantic
 pgvector
+
+# Agent (LangGraph ReAct)
+langchain==1.4.8
+langchain-core==1.7.4
+langchain-openai==1.7.3
+langgraph==1.2.19
