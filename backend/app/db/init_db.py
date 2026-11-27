@@ -26,9 +26,11 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
--- 기존 테이블이 있을 경우 updated_at 컬럼 추가
+-- 기존 테이블이 있을 경우 updated_at, summary, last_summarized_msg_id 컬럼 추가
 ALTER TABLE chat_sessions
-    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS summary TEXT,
+    ADD COLUMN IF NOT EXISTS last_summarized_msg_id BIGINT;
 
 -- 3. 채팅 메시지 테이블 
 CREATE TABLE IF NOT EXISTS chat_messages (

@@ -2,11 +2,15 @@ import logging
 from typing import List
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 
 from app.core.rate_limit import chat_rate_limit
 from app.schemas.chat import ChatHistoryItem, ChatRequest, ChatResponse, SessionId
-from app.services.chat_service import fetch_chat_history, process_chat_message
+from app.services.chat_service import (
+    fetch_chat_history,
+    process_chat_message,
+    summarize_session_in_background,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["Chat"])
@@ -15,13 +19,15 @@ DB_UNAVAILABLE_DETAIL = "일시적으로 데이터베이스에 연결할 수 없
 
 
 @router.post("", response_model=ChatResponse, dependencies=[Depends(chat_rate_limit)])
-def chat(request: ChatRequest):
+def chat(request: ChatRequest, background_tasks: BackgroundTasks):
     try:
-        return process_chat_message(
+        response = process_chat_message(
             session_id=request.session_id,
             message=request.message,
             user_id=request.user_id,
         )
+        background_tasks.add_task(summarize_session_in_background, request.session_id)
+        return response
     except psycopg.Error:
         logger.exception("채팅 처리 중 DB 오류 발생")
         raise HTTPException(status_code=503, detail=DB_UNAVAILABLE_DETAIL)
@@ -31,6 +37,10 @@ def chat(request: ChatRequest):
             status_code=500,
             detail="RAG 답변 생성 중 오류가 발생했습니다.",
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
 
 
 @router.get("", response_model=List[ChatHistoryItem])

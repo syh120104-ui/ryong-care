@@ -125,13 +125,13 @@ def assess_symptom_progression(
         clinical_note += (
             "search_clinical_guidelines 도구로 COPD의 구체적인 실천 관리법(호흡재활 운동 빈도·방법, 흡입기 관리, 급성악화 징후와 대처)을 검색해 반영하세요."
         )
+    elif scale == "BP" and status == "악화" and current_score >= 140:
+            clinical_note += (
+                "search_clinical_guidelines 도구로 고혈압의 '혈압 상승 시 대처, 진료·병원 방문 기준, 약물 복용 순응도 점검'을 검색해 안내하세요."
+            )
     elif scale == "BP" and current_score >= 140:
         clinical_note += (
             "search_clinical_guidelines 도구로 고혈압의 구체적인 실천 관리법(저염식·운동 기준, 가정혈압 측정 수칙, 진료가 필요한 혈압 기준)을 검색해 반영하세요."
-        )
-    elif scale == "BP" and status == "악화" and current_score >= 140:
-        clinical_note += (
-            "search_clinical_guidelines 도구로 고혈압의 '혈압 상승 시 대처, 진료·병원 방문 기준, 약물 복용 순응도 점검'을 검색해 안내하세요."
         )
 
     return {
