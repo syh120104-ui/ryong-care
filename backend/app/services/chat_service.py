@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 
 from rag.adapter import to_chat_response
 from rag.generate import generate_answer
@@ -14,6 +14,7 @@ def process_chat_message(
         session_id: str,
         message: str,
         use_agent: bool = True,
+        user_id: Optional[int] = None,
 ) -> ChatResponse:
     """사용자 질의를 받아 RAG 답변을 생성하고 세션 내역을 저장"""
     # 1. 이전 대화 기록 조회 
@@ -25,6 +26,7 @@ def process_chat_message(
             session_id=session_id,
             message=message,
             conversation_history=history,
+            user_id=user_id,
         )
     else:
         rag_result = generate_answer(
@@ -50,6 +52,7 @@ def process_chat_message(
             sources=sources,
             follow_up=follow_up_list,
             emergency=is_emergency,
+            user_id=user_id,
         )
     except Exception:
         logger.error("답변은 생성됐으나 저장에 실패했습니다 (session_key: %s)", session_id)

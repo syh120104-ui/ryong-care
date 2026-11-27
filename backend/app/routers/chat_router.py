@@ -20,6 +20,7 @@ def chat(request: ChatRequest):
         return process_chat_message(
             session_id=request.session_id,
             message=request.message,
+            user_id=request.user_id,
         )
     except psycopg.Error:
         logger.exception("채팅 처리 중 DB 오류 발생")

@@ -6,7 +6,7 @@ from app.db.session import get_db_context
 
 logger = logging.getLogger(__name__)
 
-TITLE_MAX_LENGTH = 20
+TITLE_MAX_LENGTH = 30
 
 def get_conversation_history(session_key: str, limit: int = 10) -> List[Dict[str, str]]:
     """
@@ -61,6 +61,7 @@ def save_chat_turn(
     sources: Optional[List[str]] = None,
     follow_up: Optional[List[str]] = None,
     emergency: bool = False,
+    user_id: Optional[int] = None,
 ) -> None:
     """사용자 질의와 챗봇의 응답을 단일 트랜잭션으로 저장"""
     title = user_message[:TITLE_MAX_LENGTH]
@@ -72,13 +73,14 @@ def save_chat_turn(
             # 1. 세션이 없으면 새로 생성 (있으면 마지막 활동 시각(updated_at)만 갱신)
             cur.execute(
                 """
-                INSERT INTO chat_sessions (session_key, title)
-                VALUES (%s, %s)
+                INSERT INTO chat_sessions (session_key, user_id, title)
+                VALUES (%s, %s, %s)
                 ON CONFLICT (session_key) DO UPDATE
-                SET updated_at = CURRENT_TIMESTAMP
+                SET updated_at = CURRENT_TIMESTAMP, 
+                    user_id = COALESCE(chat_sessions.user_id, EXCLUDED.user_id)
                 RETURNING id;
                 """,
-                (session_key, title),
+                (session_key, user_id, title),
             )
             session_id = cur.fetchone()["id"]
 

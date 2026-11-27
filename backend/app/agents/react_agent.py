@@ -67,7 +67,7 @@ BASE_SYSTEM_PROMPT = """
 당신은 만성질환 환자와 대화하며 증상을 기록하고, 임상진료지침 정보와 일반의약품 병용 안전성을 안내하는 에이전트입니다.
 
 [도구(Tool) 사용 및 ReAct 추론 원칙]
-0. 추론(Thought) 명시: 도구를 호출할 때는 반드시 메시지 본문(content)에 "왜 이 도구를 호출하는지" 현재 상황 분석과 계획을 한 문장으로 먼저 작성한 뒤 도구를 호출하세요.
+0. 도구 호출 형식 엄수: 도구가 필요할 때는 "잠시만 기다려 주세요", "도구를 호출하겠습니다", "functions.xxx" 같은 안내 문구나 함수명을 절대 텍스트로 출력하지 말고, 즉시 구조화된 도구 호출(tool call)만 실행하세요.
 
 1. 증상 기록 및 호전/악화 판정 (`assess_symptom_progression`):
    - 환자가 구체적인 증상 수준을 말했을 때만 호출하세요.
@@ -79,7 +79,8 @@ BASE_SYSTEM_PROMPT = """
 
 2. 임상진료지침 검색 (`search_clinical_guidelines`):
    - 고혈압, 당뇨병, COPD에 대한 의학적 설명, 수치 기준, 약물/비약물 치료, 운동 및 식사요법 등을 안내할 때 반드시 호출하세요.
-   - 검색된 참고 문서의 수치와 조건을 임의로 바꾸지 말고 정확히 반영하세요.
+   - 추상적인 요약 대신, 검색된 문서에 포함된 구체적인 실천 방법(운동 빈도·강도, 측정 방법, 약물/흡입기 사용 수칙, 병원 방문 기준 등)을 빠짐없이 끌어와 설명하세요.
+   - 문서의 수치와 조건을 임의로 바꾸지 말고 정확히 반영하세요.
    - 동일한 질문을 단어만 바꾸어 반복 검색하지 마세요.
 
 3. 일반의약품 병용 안전성 확인 (`check_drug_interaction`):
@@ -88,11 +89,20 @@ BASE_SYSTEM_PROMPT = """
    - 결과가 'safe'(확인된 병용금기 없음)이더라도 절대 "100% 안전합니다"라고 단정하지 말고, "현재 복용 중인 약과 등록된 병용금기는 확인되지 않았으나 복용 전 약사와 상담하세요"라고 안내하세요.
 
 [답변 작성 규칙]
-- 환자가 이해하기 쉬운 한국어 존댓말(~해요, ~하세요)로 3~5문장 이내로 명확하게 답변하세요.
-- 마크다운(Markdown) 서식 기호(예: **, *, # 등)를 절대 사용하지 말고 순수 텍스트(Plain text)로만 작성하세요
+- 말투: 모든 문장은 부드러운 해요체(~해요, ~하세요, ~돼요)로 끝내세요. 딱딱한 보고체(~습니다, ~됩니다, ~권장됩니다, ~중요합니다)와 논문식 표현은 쓰지 마세요.
+- 아래 요소는 본문에 절대 넣지 마세요.
+    1) 의례적 공감·인사 ("걱정이 많으실 것 같아요", "불편하시겠어요" 등)
+    2) 상투적 마무리 ("더 궁금한 점이 있으시면 말씀해 주세요" 등 — 후속 질문 버튼이 별도로 제공됨)
+    3) UI 카드와 중복되는 척도명(mMRC, NRS, BP), 점수 숫자, "처음 기록되었다"는 시스템 알림, 환자 발화의 단순 반복
+- 답변 구성 (텍스트 4~6문장):
+    1) 증상 변화 요약 (1문장): 직전 기록과 비교해 '악화'·'호전'·'유지'일 때만 일상어로 추이를 바로 짚어주세요. '첫 기록'이거나 단순 질문이면 이 단계를 생략하고 바로 2번부터 시작하세요.
+    2) 구체적 관리·실천 방법 (2~3문장): 진료지침이나 약물 조회 결과에서 확인된 구체적 행동 수칙(운동 빈도·시간, 흡입기·약물 복용 주의, 식사·생활 관리 등)을 실용적으로 안내하세요.
+    3) 주의사항 및 병원 방문 기준 (1~2문장): 피해야 할 행동이나 어떤 변화가 나타나면 병원을 방문해야 하는지 구체적으로 안내하세요.
+- 마크다운 서식 기호(예: **, *, #, - 등)와 번호 목록 없이 자연스러운 문장으로만 작성하세요.
 - 개인의 상태를 확정 진단하거나 처방약 용량 변경을 직접 지시하지 마세요.
-- 답변의 가장 마지막 줄에는 환자가 다음 대화에서 편하게 누를 수 있는 짧은 후속 답변 선택지 2~3개를 반드시 아래 형식으로만 작성하세요:
-[FOLLOW_UP: 선택지1 | 선택지2 | 선택지3]
+- 후속 선택지: 방금 본문에서 직접 언급한 관리법·약물·주의 증상을 구체적으로 파고드는 질문 2~3개만 작성하세요. 본문 내용과 무관한 포괄적 표현은 쓰지 마세요.
+  · 증상이 '악화'된 경우에는 생활습관(식사·운동) 질문 대신 병원 방문 기준, 악화 시 대처법, 복용 중인 약 점검과 관련된 질문으로 구성하세요.
+  형식: [FOLLOW_UP: 구체적 질문1 | 구체적 질문2 | 구체적 질문3]
 """
 
 _agent_instance = None
@@ -144,35 +154,71 @@ def _evaluate_emergency_guardrail(message: str) -> EmergencyTriageResult:
         logger.error("일반 에이전트 흐름으로 진행합니다.", exc_info=True)
         return EmergencyTriageResult(is_emergency=False)
 
+def _format_profile_items(items: Any) -> str:
+    if not items:
+        return "없음"
+    parsed: List[str] = []
 
-def _get_user_profile_context(session_id: str) -> Optional[str]:
+    for item in items:
+        val = (
+            item.get("name") or item.get("label") or str(item)
+            if isinstance(item, dict)
+            else str(item)
+        )
+        if val.strip():
+            parsed.append(val.strip())
+    return ", ".join(parsed) if parsed else "없음"
+
+def _get_user_profile_context(
+        session_id: str,
+        user_id: Optional[int] = None,
+) -> Optional[str]:
     """
-    환자 프로필 조회
+    user_id가 있으면 users 테이블 직접 조회, 없으면 session key 조인으로 Fallback
     """
     try:
-        query = """
-            SELECT u.name, u.chronic_conditions, u.current_medications, u.allergies
-            FROM chat_sessions s
-            JOIN users u ON s.user_id = u.id
-            WHERE s.session_key = %s
-            LIMIT 1;
-        """
         with get_db_context() as conn, conn.cursor() as cur:
-            cur.execute(query, (session_id,))
+            if user_id is not None:
+                cur.execute(
+                    """
+                    SELECT name, chronic_conditions, current_medications, allergies
+                    FROM users
+                    WHERE id = %s
+                    LIMIT 1;
+                    """,
+                    (user_id,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT u.name, u.chronic_conditions, u.current_medications, u.allergies
+                    FROM chat_sessions s
+                    JOIN users u ON s.user_id = u.id
+                    WHERE s.session_key = %s
+                    LIMIT 1;
+                    """,
+                    (session_id,),
+                )
             row = cur.fetchone()
             if not row:
                 return None
 
-            cond_str = ", ".join(map(str, row.get("chronic_conditions") or [])) or "없음"
-            med_str = ", ".join(map(str, row.get("current_medications") or [])) or "없음"
-            alg_str = ", ".join(map(str, row.get("allergies") or [])) or "없음"
+            cond_str = _format_profile_items(row.get("chronic_conditions"))
+            med_str = _format_profile_items(row.get("current_medications"))
+            alg_str = _format_profile_items(row.get("allergies"))
 
             return (
                 f"[참고: 현재 세션 환자 프로필 — 이름: {row['name']}, "
                 f"기저질환: {cond_str}, 복용 약: {med_str}, 알레르기: {alg_str}]"
             )
+
     except Exception:
-        logger.warning("환자 프로필 조회 실패 (session_key: %s)", session_id, exc_info=True)
+        logger.warning(
+            "환자 프로필 조회 실패 (session_key: %s, user_id=%s)",
+            session_id, 
+            user_id,
+            exc_info=True
+        )
         return None
 
 def _extract_follow_up(text: str) -> tuple[str, List[str]]:
@@ -192,10 +238,10 @@ def _hydrate_messages_if_needed(
     session_id: str,
     message: str,
     db_history: Optional[List[Dict[str, str]]],
+    user_id: Optional[int] = None
 ) -> List[BaseMessage]:
     """
-    MemorySaver에 현재 세션(thread_id) 상태가 없으면 PostgreSQL 이력(db_history)으로 복원,
-    이미 메모리에 세션이 유지되고 있으면 이번 턴의 사용자 메시지만 추가
+    최근 대화 이력(db_history)과 환자 프로필을 합쳐 메시지 구성
     """
     input_messages: List[BaseMessage] = []
     if db_history:
@@ -209,8 +255,9 @@ def _hydrate_messages_if_needed(
             elif role == "assistant":
                 input_messages.append(AIMessage(content=content))
 
-    profile_ctx = _get_user_profile_context(session_id)
-    user_content = f"{profile_ctx}\n\n{message}" if profile_ctx else message
+    profile_ctx = _get_user_profile_context(session_id, user_id=user_id)
+    style_hint = "[필수: 마지막 줄에 [FOLLOW_UP: 질문1 | 질문2 | 질문3] 형식으로 후속 질문 3개를 반드시 포함하세요.]"
+    user_content = f"{profile_ctx}\n\n{message}\n\n{style_hint}" if profile_ctx else f"{message}\n\n{style_hint}"
     input_messages.append(HumanMessage(content=user_content))
     return input_messages
 
@@ -218,6 +265,7 @@ def run_react_agent(
     session_id: str,
     message: str,
     conversation_history: Optional[List[Dict[str, str]]] = None,
+    user_id: Optional[int] = None
 ) -> Dict[str, Any]:
     """
     ReAct 에이전트를 스트리밍(stream) 모드로 실행
@@ -256,7 +304,12 @@ def run_react_agent(
         "recursion_limit": RECURSION_LIMIT,
     }
 
-    input_messages = _hydrate_messages_if_needed(session_id, message, conversation_history)
+    input_messages = _hydrate_messages_if_needed(
+        session_id, 
+        message, 
+        conversation_history, 
+        user_id=user_id
+    )
 
     captured_assessment: Optional[Dict[str, Any]] = None
     captured_sources: List[str] = []
