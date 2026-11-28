@@ -114,16 +114,24 @@ def assess_symptom_progression(
     else:
         status = "유지"
 
-    clinical_note = ""
+    status_guide = {
+        "첫 기록": "첫 기록이므로 상태 알림이나 인사말을 생략하고 바로 구체적인 관리법부터 안내하세요.",
+        "악화": "직전보다 증상이 악화된 상태임을 첫 문장에 자연스럽게 짚고, 악화 시 대처법과 병원 방문 기준을 비중 있게 안내하세요.",
+        "호전": "직전보다 증상이 나아진 추세임을 짧게 짚고, 현재 상태를 유지하기 위한 실천 수칙을 안내하세요.",
+        "유지": "증상이 지난번과 비슷한 수준으로 이어지고 있음을 짧게 짚고, 증상 완화에 도움이 되는 일상 관리법을 안내하세요.",
+    }[status]
+    clinical_note = status_guide
     if scale == "mMRC" and (status == "악화" or current_score >= 2):
-        clinical_note = (
-            "호흡곤란이 악화되었거나 mMRC 2점 이상입니다. "
-            "search_clinical_guidelines 도구로 COPD 진료지침(흡입기 사용법, 호흡재활, 급성악화 대처)을 추가 검색하여 안내하세요."
+        clinical_note += (
+            "search_clinical_guidelines 도구로 COPD의 구체적인 실천 관리법(호흡재활 운동 빈도·방법, 흡입기 관리, 급성악화 징후와 대처)을 검색해 반영하세요."
         )
+    elif scale == "BP" and status == "악화" and current_score >= 140:
+            clinical_note += (
+                "search_clinical_guidelines 도구로 고혈압의 '혈압 상승 시 대처, 진료·병원 방문 기준, 약물 복용 순응도 점검'을 검색해 안내하세요."
+            )
     elif scale == "BP" and current_score >= 140:
-        clinical_note = (
-            "수축기 혈압이 140mmHg 이상(고혈압 기준)입니다. "
-            "search_clinical_guidelines 도구로 고혈압 진료지침(가정혈압 측정법, 생활요법, 목표혈압)을 추가 검색하여 안내하세요."
+        clinical_note += (
+            "search_clinical_guidelines 도구로 고혈압의 구체적인 실천 관리법(저염식·운동 기준, 가정혈압 측정 수칙, 진료가 필요한 혈압 기준)을 검색해 반영하세요."
         )
 
     return {
@@ -230,7 +238,7 @@ class DrugCheckInput(BaseModel):
         description="현재 복용 중인 약의 성분명 또는 제품명 목록",
     )
     age: Optional[int] = Field(
-        default=72,
+        default=None,
         ge=0,
         le=130,
         description="사용자 나이",

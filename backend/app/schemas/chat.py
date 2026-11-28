@@ -19,6 +19,10 @@ class Assessment(BaseModel):
 class ChatRequest(BaseModel):
     session_id: SessionId = Field(validation_alias=AliasChoices("session_id", "sessionId"))
     message: Message
+    user_id: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices("user_id", "userId"),
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 

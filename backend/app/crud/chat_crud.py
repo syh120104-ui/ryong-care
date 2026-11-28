@@ -6,9 +6,11 @@ from app.db.session import get_db_context
 
 logger = logging.getLogger(__name__)
 
-TITLE_MAX_LENGTH = 20
+TITLE_MAX_LENGTH = 30
+# LLM 프롬프트에 주입하는 슬라이딩 윈도우 크기 
+HISTORY_WINDOW_SIZE = 10
 
-def get_conversation_history(session_key: str, limit: int = 10) -> List[Dict[str, str]]:
+def get_conversation_history(session_key: str, limit: int = HISTORY_WINDOW_SIZE) -> List[Dict[str, str]]:
     """
     LLM 프롬프트에 주입할 최근 대화 이력 조회 (오래된 순)
     """
@@ -52,6 +54,101 @@ def get_latest_symptom_score(session_key: str, scale: str) -> Optional[int]:
         logger.warning("직전 증상 점수 조회 실패 (session_key: %s, scale: %s)", session_key, scale)
         return None
 
+def get_symptom_history_summary(
+    session_key: str,
+    limit_per_scale: int = 5,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """척도(mMRC, NRS, BP)별 최근 n건의 증상 기록을 오래된 순으로 조회"""
+    query = """
+        WITH ranked AS (
+            SELECT
+                m.assessment->>'symptom' AS symptom,
+                m.assessment->>'scale' AS scale,
+                (m.assessment->>'score')::int AS score,
+                m.assessment->>'status' AS status,
+                m.created_at,
+                m.id,
+                ROW_NUMBER() OVER (
+                    PARTITION BY m.assessment->>'scale'
+                    ORDER BY m.id DESC
+                ) AS rn
+            FROM chat_messages m
+            JOIN chat_sessions s ON m.session_id = s.id
+            WHERE s.session_key = %s
+              AND m.sender_type = 'assistant'
+              AND m.assessment IS NOT NULL
+              AND m.assessment->>'scale' IN ('mMRC', 'NRS', 'BP')
+        )
+        SELECT symptom, scale, score, status, created_at
+        FROM ranked
+        WHERE rn <= %s
+        ORDER BY scale, id ASC;
+    """
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    try:
+        with get_db_context() as conn, conn.cursor() as cur:
+            cur.execute(query, (session_key, limit_per_scale))
+            for row in cur.fetchall():
+                grouped.setdefault(row["scale"], []).append(row)
+    except Exception:
+        logger.warning("증상 이력 스냅샷 조회 실패 (session_key=%s)", session_key, exc_info=True)
+    return grouped
+
+def get_session_summary(session_key: str) -> tuple[Optional[str], int]:
+    """현재 세션의 누적 요약문과 마지막 요약 메시지 ID 조회"""
+    query = """
+        SELECT summary, COALESCE(last_summarized_msg_id, 0) AS last_id
+        FROM chat_sessions
+        WHERE session_key = %s
+        LIMIT 1;
+    """
+    try:
+        with get_db_context() as conn, conn.cursor() as cur:
+            cur.execute(query, (session_key,))
+            row = cur.fetchone()
+            if not row:
+                return None, 0
+            return row.get("summary"), int(row.get("last_id") or 0)
+    except Exception:
+        logger.warning("세션 요약 조회 실패 (session_key=%s)", session_key, exc_info=True)
+        return None, 0
+
+def get_messages_after(
+    session_key: str,
+    last_msg_id: int,
+    limit: int = 200,
+) -> List[Dict[str, Any]]:
+    """last_msg_id 이후의 메시지를 오래된 순으로 조회"""
+    query = """
+        SELECT m.id, m.sender_type, m.content
+        FROM chat_messages m
+        JOIN chat_sessions s ON m.session_id = s.id
+        WHERE s.session_key = %s
+          AND m.id > %s
+        ORDER BY m.id ASC
+        LIMIT %s;
+    """
+    with get_db_context() as conn, conn.cursor() as cur:
+        cur.execute(query, (session_key, last_msg_id, limit))
+        return cur.fetchall()
+
+def update_session_summary(
+    session_key: str,
+    summary: str,
+    new_last_msg_id: int,
+    expected_prev_msg_id: int,
+) -> bool:
+    """Optimistic Lock으로 세션 요약 갱신"""
+    query = """
+        UPDATE chat_sessions
+        SET summary = %s,
+            last_summarized_msg_id = %s
+        WHERE session_key = %s
+          AND COALESCE(last_summarized_msg_id, 0) = %s;
+    """
+    with get_db_context() as conn, conn.cursor() as cur:
+        cur.execute(query, (summary, new_last_msg_id, session_key, expected_prev_msg_id))
+        return cur.rowcount > 0
 
 def save_chat_turn(
     session_key: str,
@@ -61,6 +158,7 @@ def save_chat_turn(
     sources: Optional[List[str]] = None,
     follow_up: Optional[List[str]] = None,
     emergency: bool = False,
+    user_id: Optional[int] = None,
 ) -> None:
     """사용자 질의와 챗봇의 응답을 단일 트랜잭션으로 저장"""
     title = user_message[:TITLE_MAX_LENGTH]
@@ -72,13 +170,14 @@ def save_chat_turn(
             # 1. 세션이 없으면 새로 생성 (있으면 마지막 활동 시각(updated_at)만 갱신)
             cur.execute(
                 """
-                INSERT INTO chat_sessions (session_key, title)
-                VALUES (%s, %s)
+                INSERT INTO chat_sessions (session_key, user_id, title)
+                VALUES (%s, %s, %s)
                 ON CONFLICT (session_key) DO UPDATE
-                SET updated_at = CURRENT_TIMESTAMP
+                SET updated_at = CURRENT_TIMESTAMP, 
+                    user_id = COALESCE(chat_sessions.user_id, EXCLUDED.user_id)
                 RETURNING id;
                 """,
-                (session_key, title),
+                (session_key, user_id, title),
             )
             session_id = cur.fetchone()["id"]
 
@@ -140,3 +239,20 @@ def get_session_messages(session_key: str, limit: int = 200) -> List[Dict[str, A
     with get_db_context() as conn, conn.cursor() as cur:
         cur.execute(query, (session_key, limit))
         return cur.fetchall()
+
+def validate_session_access(session_key: str, user_id: Optional[int]) -> None:
+    with get_db_context() as conn, conn.cursor() as cur:
+        # 전달된 user_id가 users 테이블에 실제로 존재하는지 확인
+        if user_id is not None:
+            cur.execute("SELECT 1 FROM users WHERE id = %s LIMIT 1;", (user_id,))
+            if not cur.fetchone():
+                raise ValueError(f"존재하지 않는 사용자입니다 (user_id={user_id})")
+
+        cur.execute(
+            "SELECT user_id FROM chat_sessions WHERE session_key = %s LIMIT 1;",
+            (session_key,),
+        )
+        row = cur.fetchone()
+        # 이미 존재하는 session_key라면 다른 user_id의 세션 접근 차단
+        if row and row["user_id"] is not None and user_id is not None and row["user_id"] != user_id:
+            raise PermissionError("다른 사용자의 세션에는 접근할 수 없습니다.")
