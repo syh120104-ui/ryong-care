@@ -7,13 +7,39 @@ import { drugDB } from '../data/mock';
 export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 
+export class ApiError extends Error {
+  constructor(status, detail) {
+    super(detail || `API 오류 ${status}`);
+    this.status = status; // 0 = 서버에 연결 자체를 못 함
+  }
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
-  if (!res.ok) throw new Error(`API 오류 ${res.status}`);
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
+  } catch {
+    throw new ApiError(0, '서버에 연결하지 못했어요.');
+  }
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.json()).detail ?? ''; } catch { /* JSON 아님 */ }
+    throw new ApiError(res.status, typeof detail === 'string' ? detail : '');
+  }
   return res.json();
+}
+
+// 채팅 오류를 사용자에게 보여줄 문장으로 바꾼다 (백엔드: 429 횟수 제한, 503 DB, 500 생성 실패)
+export function chatErrorMessage(err) {
+  const status = err?.status;
+  if (status === 0) return '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 잠시 후 다시 보내주세요.';
+  if (status === 429) return '질문이 조금 많았어요. 1분 정도 기다렸다가 다시 보내주세요.';
+  if (status === 503) return '지금 대화 기록 저장소에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';
+  if (status === 422) return '메시지를 이해하지 못했어요. 2,000자 이내로 다시 적어주세요.';
+  return '답변을 만드는 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

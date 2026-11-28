@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Send, Mic, ShieldCheck, FileText, AlertTriangle, Activity } from 'lucide-react';
+import { Send, Mic, ShieldCheck, FileText, AlertTriangle, Activity, RotateCcw, WifiOff } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import StatusBadge from '../components/StatusBadge';
 import { initialMessages, quickReplies, demoUser } from '../data/mock';
-import { sendChat } from '../api/client';
+import { sendChat, chatErrorMessage } from '../api/client';
 
 const now = () =>
   new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -30,9 +30,21 @@ export default function ChatPage() {
       const res = await sendChat(msg);
       setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'bot', time: now(), ...res }]);
       setSuggestions(res.followUp ?? []);
+    } catch (err) {
+      // 서버 오류여도 화면이 멈추지 않게 안내 말풍선 + 다시 보내기 버튼
+      setMessages((m) => [...m, {
+        id: crypto.randomUUID(), role: 'bot', time: now(),
+        error: true, text: chatErrorMessage(err), retry: msg,
+      }]);
     } finally {
       setLoading(false);
     }
+  }
+
+  function retry(id, msg) {
+    setMessages((m) => m.filter((x) => x.id !== id)); // 실패 말풍선은 지우고
+    setMessages((m) => (m.at(-1)?.role === 'user' && m.at(-1)?.text === msg ? m.slice(0, -1) : m));
+    send(msg);
   }
 
   return (
@@ -53,7 +65,7 @@ export default function ChatPage() {
       <div className="chat-scroll">
         <div className="chat-date">2026년 10월 30일 금요일</div>
         {messages.map((m) => (
-          <Message key={m.id} m={m} />
+          <Message key={m.id} m={m} onRetry={retry} disabled={loading} />
         ))}
         {loading && (
           <div className="msg-row bot">
@@ -100,12 +112,29 @@ export default function ChatPage() {
   );
 }
 
-function Message({ m }) {
+function Message({ m, onRetry, disabled }) {
   if (m.role === 'user') {
     return (
       <div className="msg-row user">
         <span className="msg-time">{m.time}</span>
         <div className="bubble user">{m.text}</div>
+      </div>
+    );
+  }
+  if (m.error) {
+    return (
+      <div className="msg-row bot">
+        <Avatar />
+        <div className="bot-col">
+          <div className="bubble bot error">
+            <WifiOff size={18} className="emg-icon" />
+            {m.text}
+          </div>
+          <button className="retry-btn" onClick={() => onRetry(m.id, m.retry)} disabled={disabled}>
+            <RotateCcw size={16} /> 다시 보내기
+          </button>
+          <span className="msg-time">{m.time}</span>
+        </div>
       </div>
     );
   }

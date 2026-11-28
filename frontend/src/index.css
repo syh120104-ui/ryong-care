@@ -166,6 +166,14 @@ ul { list-style: none; margin: 0; padding: 0; }
 .bubble.user { background: var(--primary); color: #fff; border-bottom-right-radius: 6px; max-width: min(520px, 78%); }
 .bubble.emergency { background: var(--bad-bg); border-color: #f5c2c2; color: #a52a2a; font-weight: 600; }
 .emg-icon { vertical-align: -3px; margin-right: 6px; }
+.bubble.error { background: var(--warn-bg); border-color: #f3d9a8; color: #7a4a06; }
+.retry-btn {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--primary-soft); background: var(--surface); color: var(--primary);
+  padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 0.875rem;
+}
+.retry-btn:hover { background: var(--primary-light); }
+.retry-btn:disabled { opacity: 0.5; cursor: default; }
 .msg-time { font-size: 0.6875rem; color: var(--text-sub); }
 
 .typing { display: flex; gap: 4px; padding: 16px; }
