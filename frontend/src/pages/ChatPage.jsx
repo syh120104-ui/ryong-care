@@ -1,15 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Send, Mic, ShieldCheck, FileText, AlertTriangle, Activity, RotateCcw, WifiOff } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import StatusBadge from '../components/StatusBadge';
 import { initialMessages, quickReplies, demoUser } from '../data/mock';
-import { sendChat, chatErrorMessage } from '../api/client';
+import { sendChat, chatErrorMessage, getChatHistory, getSessionId } from '../api/client';
+import { useAuth } from '../auth';
 
 const now = () =>
   new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
 
+const timeOf = (iso) =>
+  iso ? new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) : '';
+
+// 서버 대화 기록 → 화면 메시지
+const fromHistory = (h) => ({
+  id: `h-${h.id}`,
+  role: h.sender === 'user' ? 'user' : 'bot',
+  text: h.text,
+  time: timeOf(h.createdAt),
+  assessment: h.assessment ?? undefined,
+  sources: h.sources ?? [],
+  emergency: h.emergency,
+});
+
 export default function ChatPage() {
-  const [messages, setMessages] = useState(initialMessages);
+  const { user } = useAuth();
+  const sessionId = useMemo(() => getSessionId(user), [user]);
+  const greeting = useMemo(
+    () => initialMessages.map((m) => ({ ...m, text: m.text.replace('김영수', user?.name ?? '김영수') })),
+    [user],
+  );
+  const [messages, setMessages] = useState(greeting);
+  const [historyNote, setHistoryNote] = useState('');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState(quickReplies);
@@ -19,6 +41,20 @@ export default function ChatPage() {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
+  // 들어올 때 이전 대화 불러오기 (새로고침해도 이어서 보이게)
+  useEffect(() => {
+    let alive = true;
+    getChatHistory(sessionId)
+      .then((items) => {
+        if (!alive || !items?.length) return;
+        setMessages([...greeting, ...items.map(fromHistory)]);
+        setSuggestions([]);
+        setHistoryNote(`이전 대화 ${items.length}개를 불러왔어요`);
+      })
+      .catch(() => alive && setHistoryNote('이전 대화를 불러오지 못했어요'));
+    return () => { alive = false; };
+  }, [sessionId, greeting]);
+
   async function send(text) {
     const msg = text.trim();
     if (!msg || loading) return;
@@ -27,7 +63,7 @@ export default function ChatPage() {
     setSuggestions([]);
     setLoading(true);
     try {
-      const res = await sendChat(msg);
+      const res = await sendChat(msg, sessionId);
       setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'bot', time: now(), ...res }]);
       setSuggestions(res.followUp ?? []);
     } catch (err) {
@@ -63,7 +99,10 @@ export default function ChatPage() {
       </header>
 
       <div className="chat-scroll">
-        <div className="chat-date">2026년 10월 30일 금요일</div>
+        <div className="chat-date">
+          {new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}
+        </div>
+        {historyNote && <div className="chat-date">{historyNote}</div>}
         {messages.map((m) => (
           <Message key={m.id} m={m} onRetry={retry} disabled={loading} />
         ))}

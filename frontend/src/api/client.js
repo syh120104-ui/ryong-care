@@ -44,13 +44,46 @@ export function chatErrorMessage(err) {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---------------------------------------------------------------- 세션
+// 로그인한 사용자(이메일)마다 브라우저에 세션 ID를 하나 만들어 두고 계속 쓴다.
+// → 사용자끼리 대화 기록·직전 증상 점수가 섞이지 않고, 새로고침해도 같은 대화를 이어간다.
+// (이메일 자체는 서버로 보내지 않고 무작위 ID만 보낸다)
+export function getSessionId(user) {
+  const key = `ryong-session:${user?.email ?? 'guest'}`;
+  try {
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id = `s-${crypto.randomUUID()}`;
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return 'demo';
+  }
+}
+
+// DB users 테이블의 환자 id (있으면 에이전트가 기저질환·복용 약을 참고). frontend/.env 의 VITE_USER_ID
+const USER_ID = import.meta.env.VITE_USER_ID ? Number(import.meta.env.VITE_USER_ID) : undefined;
+const USE_ID_OK = () => Number.isInteger(USER_ID) && USER_ID > 0;
+
+/**
+ * 대화 기록 — GET /chat?sessionId=
+ * 응답: [{ id, sender: 'user'|'assistant', text, assessment, sources, followUp, emergency, createdAt }]
+ */
+export async function getChatHistory(sessionId) {
+  if (USE_MOCK) return [];
+  return request(`/chat?sessionId=${encodeURIComponent(sessionId)}`);
+}
+
 /**
  * 증상 대화 — POST /chat
  * 응답 예: { text, assessment?: { symptom, scale, score, prev, status }, sources?: [] }
  */
 export async function sendChat(message, sessionId = 'demo') {
   if (!USE_MOCK) {
-    return request('/chat', { method: 'POST', body: JSON.stringify({ session_id: sessionId, message }) });
+    const body = { session_id: sessionId, message };
+    if (USE_ID_OK()) body.user_id = USER_ID;
+    return request('/chat', { method: 'POST', body: JSON.stringify(body) });
   }
   await wait(900);
   const t = message.replace(/\s/g, '');
