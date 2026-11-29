@@ -27,7 +27,7 @@ export default function ChatPage() {
   const { user } = useAuth();
   const sessionId = useMemo(() => getSessionId(user), [user]);
   const greeting = useMemo(
-    () => initialMessages.map((m) => ({ ...m, text: m.text.replace('김영수', user?.name ?? '김영수') })),
+    () => initialMessages.map((m) => ({ ...m, time: now(), text: m.text.replace('김영수', user?.name ?? '김영수') })),
     [user],
   );
   const [messages, setMessages] = useState(greeting);
@@ -151,6 +151,13 @@ export default function ChatPage() {
   );
 }
 
+// 척도별 점수 표시: 혈압은 mmHg, 직전 기록이 없으면 '없음'
+function scoreText(scale, value) {
+  if (value === null || value === undefined) return '없음';
+  if (scale === 'BP') return `${value} mmHg`;
+  return `${scale} ${value}`;
+}
+
 function Message({ m, onRetry, disabled }) {
   if (m.role === 'user') {
     return (
@@ -200,21 +207,17 @@ function Message({ m, onRetry, disabled }) {
               </div>
               <div>
                 <div className="assess-label">이전</div>
-                <div className="assess-value">
-                  {m.assessment.scale} {m.assessment.prev}
-                </div>
+                <div className="assess-value">{scoreText(m.assessment.scale, m.assessment.prev)}</div>
               </div>
               <div>
                 <div className="assess-label">오늘</div>
-                <div className="assess-value strong">
-                  {m.assessment.scale} {m.assessment.score}
-                </div>
+                <div className="assess-value strong">{scoreText(m.assessment.scale, m.assessment.score)}</div>
               </div>
             </div>
           </div>
         )}
 
-        {m.sources && (
+        {m.sources?.length > 0 && (
           <div className="sources">
             <FileText size={14} />
             <span>출처: {m.sources.join(' · ')}</span>

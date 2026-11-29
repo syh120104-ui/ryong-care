@@ -127,6 +127,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .badge-good { background: var(--good-bg); color: var(--good); }
 .badge-bad { background: var(--bad-bg); color: var(--bad); }
 .badge-neutral { background: #eef1f6; color: var(--text-sub); }
+.badge-first { background: var(--primary-light); color: var(--primary); }
 
 .sources { display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--text-sub); }
 .hint { display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--text-sub); margin-top: 14px; }

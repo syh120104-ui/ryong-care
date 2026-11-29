@@ -1,9 +1,10 @@
-import { TrendingDown, TrendingUp, Minus } from 'lucide-react';
+import { TrendingDown, TrendingUp, Minus, Sparkles } from 'lucide-react';
 
 const MAP = {
   호전: { cls: 'good', Icon: TrendingDown },
   악화: { cls: 'bad', Icon: TrendingUp },
   유지: { cls: 'neutral', Icon: Minus },
+  '첫 기록': { cls: 'first', Icon: Sparkles }, // 직전 점수가 없을 때 (백엔드 assess_symptom_progression)
 };
 
 export default function StatusBadge({ status }) {
