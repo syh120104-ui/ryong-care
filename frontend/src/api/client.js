@@ -39,6 +39,8 @@ export function chatErrorMessage(err) {
   if (status === 429) return '질문이 조금 많았어요. 1분 정도 기다렸다가 다시 보내주세요.';
   if (status === 503) return '지금 대화 기록 저장소에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';
   if (status === 422) return '메시지를 이해하지 못했어요. 2,000자 이내로 다시 적어주세요.';
+  if (status === 404) return '사용자 정보를 찾을 수 없어요. 다시 로그인해 주세요.';
+  if (status === 403) return '이 대화에 접근할 수 없어요. 다시 로그인해 주세요.';
   return '답변을 만드는 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 }
 
