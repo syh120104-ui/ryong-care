@@ -18,7 +18,7 @@ const fromHistory = (h) => ({
   role: h.sender === 'user' ? 'user' : 'bot',
   text: h.text,
   time: timeOf(h.createdAt),
-  assessment: h.assessment ?? undefined,
+  assessments: h.assessments?.length ? h.assessments : h.assessment ? [h.assessment] : [],
   sources: h.sources ?? [],
   emergency: h.emergency,
 });
@@ -151,6 +151,9 @@ export default function ChatPage() {
   );
 }
 
+// 한 답변의 판정 목록 (새 백엔드: assessments, 예전 형식: assessment 하나)
+const assessmentsOf = (m) => (m.assessments?.length ? m.assessments : m.assessment ? [m.assessment] : []);
+
 // 척도별 점수 표시: 혈압은 mmHg, 직전 기록이 없으면 '없음'
 function scoreText(scale, value) {
   if (value === null || value === undefined) return '없음';
@@ -193,29 +196,29 @@ function Message({ m, onRetry, disabled }) {
           {m.text}
         </div>
 
-        {m.assessment && (
-          <div className="assess-card">
+        {assessmentsOf(m).map((a) => (
+          <div key={a.scale} className="assess-card">
             <div className="assess-top">
               <Activity size={16} />
               <span>증상 상태 판정</span>
-              <StatusBadge status={m.assessment.status} />
+              <StatusBadge status={a.status} />
             </div>
             <div className="assess-body">
               <div>
                 <div className="assess-label">증상</div>
-                <div className="assess-value">{m.assessment.symptom}</div>
+                <div className="assess-value">{a.symptom}</div>
               </div>
               <div>
                 <div className="assess-label">이전</div>
-                <div className="assess-value">{scoreText(m.assessment.scale, m.assessment.prev)}</div>
+                <div className="assess-value">{scoreText(a.scale, a.prev)}</div>
               </div>
               <div>
                 <div className="assess-label">오늘</div>
-                <div className="assess-value strong">{scoreText(m.assessment.scale, m.assessment.score)}</div>
+                <div className="assess-value strong">{scoreText(a.scale, a.score)}</div>
               </div>
             </div>
           </div>
-        )}
+        ))}
 
         {m.sources?.length > 0 && (
           <div className="sources">

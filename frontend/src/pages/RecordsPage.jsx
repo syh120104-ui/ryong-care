@@ -26,13 +26,13 @@ const fmtDate = (iso) => {
 function toRecords(history) {
   const records = [];
   history.forEach((h, i) => {
-    if (h.sender !== 'assistant' || !h.assessment || !SCALES[h.assessment.scale]) return;
+    if (h.sender !== 'assistant') return;
+    // 한 답변에 판정이 여러 개일 수 있다 (예: 두통 + 혈압)
+    const list = h.assessments?.length ? h.assessments : h.assessment ? [h.assessment] : [];
     const userMsg = [...history.slice(0, i)].reverse().find((x) => x.sender === 'user');
-    records.push({
-      id: h.id,
-      date: fmtDate(h.createdAt),
-      ...h.assessment,
-      text: userMsg?.text ?? '',
+    list.forEach((a) => {
+      if (!SCALES[a.scale]) return;
+      records.push({ id: `${h.id}-${a.scale}`, date: fmtDate(h.createdAt), ...a, text: userMsg?.text ?? '' });
     });
   });
   return records;
