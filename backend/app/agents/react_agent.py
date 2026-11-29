@@ -12,6 +12,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 
+from app.agents.assessment_utils import select_assessments
 from app.agents.tools import get_agent_tools
 from app.core.config import get_settings
 from app.db.session import get_db_context
@@ -325,6 +326,7 @@ def run_react_agent(
         return {
             "text": guidance_text,
             "assessment": None,
+            "assessments": [],
             "sources": [],
             "followUp": [],
             "emergency": True,
@@ -351,7 +353,7 @@ def run_react_agent(
         user_id=user_id
     )
 
-    captured_assessment: Optional[Dict[str, Any]] = None
+    captured_assessments: List[Dict[str, Any]] = []   # 한 턴의 판정을 모두 모은다 (assessment_utils 참고)
     captured_sources: List[str] = []
     tool_call_log: List[Dict[str, Any]] = []
     tool_counts_in_turn: Dict[str, int] = {}
@@ -440,7 +442,7 @@ def run_react_agent(
                             obs_data = json.loads(raw_obs) if isinstance(raw_obs, str) else raw_obs
                             if isinstance(obs_data, dict):
                                 if "assessment" in obs_data and isinstance(obs_data["assessment"], dict):
-                                    captured_assessment = obs_data["assessment"]
+                                    captured_assessments.append(obs_data["assessment"])
                                 if "sources" in obs_data and isinstance(obs_data["sources"], list):
                                     for src in obs_data["sources"]:
                                         if src and src not in captured_sources:
@@ -477,12 +479,16 @@ def run_react_agent(
     if not clean_text:
         clean_text = "말씀하신 내용을 기록해 두었어요. 추가로 불편한 증상이나 확인하고 싶은 약이 있으신가요?"
 
+    # 판정 정리: 척도별 마지막 1개 + 이번 메시지에서 말한 척도만
+    assessments = select_assessments(captured_assessments, message)
+
     # Semantic Loop 여부 판정 (단일 턴 내에서 동일 도구를 2회 이상 반복 호출했는지 추적)
     semantic_loop_detected = any(count >= 2 for count in tool_counts_in_turn.values())
 
     return {
         "text": clean_text,
-        "assessment": captured_assessment,
+        "assessment": assessments[0] if assessments else None,   # 예전 화면 호환용 (첫 판정)
+        "assessments": assessments,
         "sources": captured_sources,
         "followUp": follow_up_chips,
         "emergency": False,

@@ -4,6 +4,7 @@ from typing import List, Optional
 from rag.adapter import to_chat_response
 from rag.generate import generate_answer
 from app.agents.react_agent import run_react_agent
+from app.agents.assessment_utils import pack_for_storage, unpack_from_storage
 from app.crud import chat_crud
 from app.crud.chat_crud import (
     HISTORY_WINDOW_SIZE,
@@ -54,6 +55,9 @@ def process_chat_message(
     bot_text = response_data.get("text", "")
     sources = response_data.get("sources", [])
     assessment_data = response_data.get("assessment")
+    assessments = response_data.get("assessments")
+    if assessments is None:  # RAG 단독 경로 등 예전 형식
+        assessments = [assessment_data] if assessment_data else []
     follow_up_list = response_data.get("followUp") or response_data.get("follow_up", [])
     is_emergency = response_data.get("emergency", False)
 
@@ -63,7 +67,7 @@ def process_chat_message(
             session_key=session_id,
             user_message=message,
             bot_message=bot_text,
-            assessment=assessment_data,
+            assessment=pack_for_storage(assessments),   # 첫 판정 + others
             sources=sources,
             follow_up=follow_up_list,
             emergency=is_emergency,
@@ -75,7 +79,8 @@ def process_chat_message(
     # 4. 응답 스키마 반환
     return ChatResponse(
         text=bot_text,
-        assessment=assessment_data,
+        assessment=assessments[0] if assessments else None,
+        assessments=assessments,
         sources=sources,
         followUp=follow_up_list,
         emergency=is_emergency,
@@ -83,8 +88,15 @@ def process_chat_message(
 
 
 def fetch_chat_history(session_id: str) -> List[ChatHistoryItem]:
-    """해당 세션의 전체 대화 내역 조회"""
-    return get_session_messages(session_id)
+    """해당 세션의 전체 대화 내역 조회 (assessment.others 를 assessments 목록으로 풀어서 반환)"""
+    items = []
+    for row in get_session_messages(session_id):
+        row = dict(row)
+        assessments = unpack_from_storage(row.get("assessment"))
+        row["assessment"] = assessments[0] if assessments else None
+        row["assessments"] = assessments
+        items.append(row)
+    return items
 
 SUMMARY_SYSTEM_PROMPT = """
 당신은 만성질환 환자의 이전 대화를 임상 상태 중심으로 압축하는 요약기입니다.

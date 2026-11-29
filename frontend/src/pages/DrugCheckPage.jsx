@@ -31,6 +31,11 @@ export default function DrugCheckPage() {
     const q = name.trim();
     if (!q) return;
     setQuery(q);
+    // 한 글자 검색은 엉뚱한 약이 골라질 수 있어서 막는다 (예: '판' → 판콜에이)
+    if (q.length < 2) {
+      setResult({ tooShort: true });
+      return;
+    }
     setLoading(true);
     setResult(null);
     const r = await checkDrug(q, checkOptions());
@@ -74,7 +79,7 @@ export default function DrugCheckPage() {
 
           <div className="pipeline">
             {STEPS.map((s, i) => (
-              <div key={s} className={`step ${loading ? 'active' : result && !result.notFound ? 'done' : ''}`}>
+              <div key={s} className={`step ${loading ? 'active' : result && !result.notFound && !result.tooShort ? 'done' : ''}`}>
                 <div className="step-num">{i + 1}</div>
                 <span>{s}</span>
               </div>
@@ -87,6 +92,12 @@ export default function DrugCheckPage() {
             </div>
           )}
 
+          {result?.tooShort && (
+            <div className="result-empty">
+              <Info size={20} /> 약 이름을 2글자 이상 입력해 주세요.
+            </div>
+          )}
+
           {result?.notFound && (
             <div className="result-empty">
               <Info size={20} />
@@ -94,7 +105,7 @@ export default function DrugCheckPage() {
             </div>
           )}
 
-          {result && !result.notFound && <DrugResult r={result} />}
+          {result && !result.notFound && !result.tooShort && <DrugResult r={result} />}
 
           {!loading && !result && (
             <div className="result-empty">

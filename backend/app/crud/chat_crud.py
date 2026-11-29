@@ -35,14 +35,28 @@ def get_latest_symptom_score(session_key: str, scale: str) -> Optional[int]:
     세션에서 특정 척도(scale)의 직전 점수(score)를 조회
     """
     query = """
-        SELECT (m.assessment->>'score')::int AS score
-        FROM chat_messages m
-        JOIN chat_sessions s ON m.session_id = s.id
-        WHERE s.session_key = %s
-          AND m.sender_type = 'assistant'
-          AND m.assessment IS NOT NULL
-          AND m.assessment->>'scale' = %s
-        ORDER BY m.id DESC
+        WITH items AS (
+            -- 한 메시지의 assessment(첫 판정)와 assessment.others(추가 판정)를 한 줄씩 펼친다
+            SELECT m.id, m.created_at, x.a
+            FROM chat_messages m
+            JOIN chat_sessions s ON m.session_id = s.id
+            CROSS JOIN LATERAL (
+                SELECT m.assessment - 'others' AS a
+                UNION ALL
+                SELECT e FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(m.assessment->'others') = 'array'
+                         THEN m.assessment->'others' ELSE '[]'::jsonb END
+                ) AS e
+            ) x
+            WHERE s.session_key = %s
+              AND m.sender_type = 'assistant'
+              AND m.assessment IS NOT NULL
+              AND jsonb_typeof(m.assessment) = 'object'
+        )
+        SELECT (a->>'score')::int AS score
+        FROM items
+        WHERE a->>'scale' = %s
+        ORDER BY id DESC
         LIMIT 1;
     """
     try:
@@ -60,24 +74,38 @@ def get_symptom_history_summary(
 ) -> Dict[str, List[Dict[str, Any]]]:
     """척도(mMRC, NRS, BP)별 최근 n건의 증상 기록을 오래된 순으로 조회"""
     query = """
-        WITH ranked AS (
-            SELECT
-                m.assessment->>'symptom' AS symptom,
-                m.assessment->>'scale' AS scale,
-                (m.assessment->>'score')::int AS score,
-                m.assessment->>'status' AS status,
-                m.created_at,
-                m.id,
-                ROW_NUMBER() OVER (
-                    PARTITION BY m.assessment->>'scale'
-                    ORDER BY m.id DESC
-                ) AS rn
+        WITH items AS (
+            -- 한 메시지의 assessment(첫 판정)와 assessment.others(추가 판정)를 한 줄씩 펼친다
+            SELECT m.id, m.created_at, x.a
             FROM chat_messages m
             JOIN chat_sessions s ON m.session_id = s.id
+            CROSS JOIN LATERAL (
+                SELECT m.assessment - 'others' AS a
+                UNION ALL
+                SELECT e FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(m.assessment->'others') = 'array'
+                         THEN m.assessment->'others' ELSE '[]'::jsonb END
+                ) AS e
+            ) x
             WHERE s.session_key = %s
               AND m.sender_type = 'assistant'
               AND m.assessment IS NOT NULL
-              AND m.assessment->>'scale' IN ('mMRC', 'NRS', 'BP')
+              AND jsonb_typeof(m.assessment) = 'object'
+        ),
+        ranked AS (
+            SELECT
+                a->>'symptom' AS symptom,
+                a->>'scale' AS scale,
+                (a->>'score')::int AS score,
+                a->>'status' AS status,
+                created_at,
+                id,
+                ROW_NUMBER() OVER (
+                    PARTITION BY a->>'scale'
+                    ORDER BY id DESC
+                ) AS rn
+            FROM items
+            WHERE a->>'scale' IN ('mMRC', 'NRS', 'BP')
         )
         SELECT symptom, scale, score, status, created_at
         FROM ranked

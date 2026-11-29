@@ -7,16 +7,75 @@ import { drugDB } from '../data/mock';
 export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 
+export class ApiError extends Error {
+  constructor(status, detail) {
+    super(detail || `API 오류 ${status}`);
+    this.status = status; // 0 = 서버에 연결 자체를 못 함
+  }
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
-  if (!res.ok) throw new Error(`API 오류 ${res.status}`);
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
+  } catch {
+    throw new ApiError(0, '서버에 연결하지 못했어요.');
+  }
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.json()).detail ?? ''; } catch { /* JSON 아님 */ }
+    throw new ApiError(res.status, typeof detail === 'string' ? detail : '');
+  }
   return res.json();
 }
 
+// 채팅 오류를 사용자에게 보여줄 문장으로 바꾼다 (백엔드: 429 횟수 제한, 503 DB, 500 생성 실패)
+export function chatErrorMessage(err) {
+  const status = err?.status;
+  if (status === 0) return '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 잠시 후 다시 보내주세요.';
+  if (status === 429) return '질문이 조금 많았어요. 1분 정도 기다렸다가 다시 보내주세요.';
+  if (status === 503) return '지금 대화 기록 저장소에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';
+  if (status === 422) return '메시지를 이해하지 못했어요. 2,000자 이내로 다시 적어주세요.';
+  if (status === 404) return '사용자 정보를 찾을 수 없어요. 다시 로그인해 주세요.';
+  if (status === 403) return '이 대화에 접근할 수 없어요. 다시 로그인해 주세요.';
+  return '답변을 만드는 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+}
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- 세션
+// 로그인한 사용자(이메일)마다 브라우저에 세션 ID를 하나 만들어 두고 계속 쓴다.
+// → 사용자끼리 대화 기록·직전 증상 점수가 섞이지 않고, 새로고침해도 같은 대화를 이어간다.
+// (이메일 자체는 서버로 보내지 않고 무작위 ID만 보낸다)
+export function getSessionId(user) {
+  const key = `ryong-session:${user?.email ?? 'guest'}`;
+  try {
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id = `s-${crypto.randomUUID()}`;
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return 'demo';
+  }
+}
+
+// DB users 테이블의 환자 id (있으면 에이전트가 기저질환·복용 약을 참고). frontend/.env 의 VITE_USER_ID
+const USER_ID = import.meta.env.VITE_USER_ID ? Number(import.meta.env.VITE_USER_ID) : undefined;
+const USE_ID_OK = () => Number.isInteger(USER_ID) && USER_ID > 0;
+
+/**
+ * 대화 기록 — GET /chat?sessionId=
+ * 응답: [{ id, sender: 'user'|'assistant', text, assessment, sources, followUp, emergency, createdAt }]
+ */
+export async function getChatHistory(sessionId) {
+  if (USE_MOCK) return [];
+  return request(`/chat?sessionId=${encodeURIComponent(sessionId)}`);
+}
 
 /**
  * 증상 대화 — POST /chat
@@ -24,7 +83,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
  */
 export async function sendChat(message, sessionId = 'demo') {
   if (!USE_MOCK) {
-    return request('/chat', { method: 'POST', body: JSON.stringify({ session_id: sessionId, message }) });
+    const body = { session_id: sessionId, message };
+    if (USE_ID_OK()) body.user_id = USER_ID;
+    return request('/chat', { method: 'POST', body: JSON.stringify(body) });
   }
   await wait(900);
   const t = message.replace(/\s/g, '');
