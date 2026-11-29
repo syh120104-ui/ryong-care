@@ -31,16 +31,18 @@ def chat(request: ChatRequest, background_tasks: BackgroundTasks):
     except psycopg.Error:
         logger.exception("채팅 처리 중 DB 오류 발생")
         raise HTTPException(status_code=503, detail=DB_UNAVAILABLE_DETAIL)
+    # ValueError·PermissionError 는 Exception 보다 먼저 잡아야 404·403 으로 응답된다
+    # (Exception 이 위에 있으면 모두 500 으로 처리됨)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
     except Exception:
         logger.exception("RAG 답변 생성 중 오류 발생")
         raise HTTPException(
             status_code=500,
             detail="RAG 답변 생성 중 오류가 발생했습니다.",
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc))
 
 
 @router.get("", response_model=List[ChatHistoryItem])
