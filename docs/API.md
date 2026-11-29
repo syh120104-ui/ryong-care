@@ -37,9 +37,14 @@
 | 필드 | 필수 | 설명 |
 |---|---|---|
 | `text` | O | 챗봇 답변 (줄바꿈 `\n` 사용 가능) |
-| `assessment` | X | 증상 상태 판정 결과가 있을 때만. 있으면 화면에 판정 카드 표시 |
-| `assessment.status` | | `"호전"` \| `"악화"` \| `"유지"` |
-| `assessment.scale` | | `"mMRC"` (0–4), `"NRS"` (0–10) 등 |
+| `assessment` | X | 첫 번째 증상 판정 (예전 화면 호환용) |
+| `assessments` | X | 이번 턴의 증상 판정 **전체** (척도별 1개, 이번 메시지에서 말한 척도만). 화면은 카드를 여러 개 표시 |
+| `assessment.prev` | | 직전 점수. 첫 기록이면 `null` (`status: "첫 기록"`) |
+| `assessment.status` | | `"호전"` \| `"악화"` \| `"유지"` \| `"첫 기록"` |
+| `assessment.scale` | | `"mMRC"` (0–4), `"NRS"` (0–10), `"BP"` (수축기 mmHg) |
+
+> DB 저장: `chat_messages.assessment` 에 첫 판정을, 나머지는 `assessment.others` 배열에 담는다 (컬럼 변경 없음).
+> `GET /chat?sessionId=` 대화 기록도 `assessments` 목록을 함께 돌려준다.
 | `sources` | X | 답변 근거 문서 (Output Guardrail 출처 표시) |
 | `followUp` | X | 역질문에 대한 빠른 답변 버튼 문구 |
 | `emergency` | X | `true` 면 빨간 응급 경고 말풍선으로 표시 (Input Guardrail) |
