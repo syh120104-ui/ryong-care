@@ -150,7 +150,10 @@ class SearchGuidelinesInput(BaseModel):
     query: str = Field(
         ...,
         min_length=2,
-        description="임상진료지침에서 검색할 구체적인 의학 질문이나 키워드 (예: 'COPD 급성악화 시 대처 방법', '가정혈압 측정 자세 및 시간')",
+        description=(
+            "임상진료지침에서 검색할 구체적인 의학 질문, 환자의 원래 질문에 포함된 질환명·상황·조건을 과도하게 축약하지 말고 핵심 맥락이 유지된 문장 또는 상세 키워드로 입력하세요.",
+            "(예: '혈압약을 복용하는 고혈압 환자의 건강한 운동 방법', '고혈압을 확인하기 위한 가정 혈압계 측정 방법')"
+        )
     )
     disease: Optional[Literal["hypertension", "diabetes", "copd"]] = Field(
         default=None,
