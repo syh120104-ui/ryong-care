@@ -1,7 +1,10 @@
-
-import os
 import argparse
+import math
+import os
+import re
+from collections import Counter
 from pathlib import Path
+from typing import Any, Optional
 
 import chromadb
 from dotenv import load_dotenv
@@ -25,9 +28,128 @@ client = OpenAI(api_key=api_key)
 
 # 기존 ChromaDB 연결
 db = chromadb.PersistentClient(path=str(DB_DIR))
-collection = db.get_collection(name=COLLECTION_NAME)
 
-def search_documents(question, disease=None, top_k=3):
+_collections_cache: dict[str, Any] = {}
+_bm25_cache: dict[tuple[str, Optional[str], str], dict[str, Any]] = {}
+
+def _get_collection(collection_name: str = COLLECTION_NAME):
+    if collection_name not in _collections_cache:
+        _collections_cache[collection_name] = db.get_collection(name=collection_name)
+    return _collections_cache[collection_name]
+
+def _tokenize(text: str, tokenizer: str = "bigram") -> list[str]:
+    raw_tokens = re.findall(r"[가-힣]+|[a-zA-Z0-9]+", (text or "").lower())
+    if tokenizer != "bigram":
+        return raw_tokens
+
+    tokens: list[str] = []
+    for tok in raw_tokens:
+        if re.fullmatch(r"[가-힣]+", tok) and len(tok) >= 2:
+            tokens.extend(tok[i : i + 2] for i in range(len(tok) - 1))
+        else:
+            tokens.append(tok)
+    return tokens
+
+def _get_bm25_index(
+    collection_name: str,
+    disease: Optional[str],
+    tokenizer: str,
+) -> dict[str, Any]:
+    cache_key = (collection_name, disease, tokenizer)
+    if cache_key in _bm25_cache:
+        return _bm25_cache[cache_key]
+
+    col = _get_collection(collection_name)
+    where_filter = {"disease": disease} if disease else None
+    raw = col.get(where=where_filter, include=["documents", "metadatas"])
+
+    docs: list[dict[str, Any]] = []
+    term_freqs: list[Counter] = []
+    doc_lens: list[int] = []
+    df: Counter = Counter()
+
+    for cid, text, meta in zip(raw["ids"], raw["documents"], raw["metadatas"]):
+        tokens = _tokenize(text, tokenizer=tokenizer)
+        tf = Counter(tokens)
+        docs.append({
+            "chunk_id": cid,
+            "disease": meta["disease"],
+            "source": meta["source"],
+            "page": meta["page"],
+            "content": text,
+        })
+        term_freqs.append(tf)
+        doc_lens.append(len(tokens))
+        df.update(tf.keys())
+
+    n_docs = len(docs)
+    avgdl = (sum(doc_lens) / n_docs) if n_docs else 1.0
+    idf = {
+        term: math.log((n_docs - freq + 0.5) / (freq + 0.5) + 1.0)
+        for term, freq in df.items()
+    }
+
+    index = {
+        "docs": docs,
+        "term_freqs": term_freqs,
+        "doc_lens": doc_lens,
+        "avgdl": avgdl,
+        "idf": idf,
+    }
+    _bm25_cache[cache_key] = index
+    return index
+
+def _bm25_search(
+    question: str,
+    disease: Optional[str] = None,
+    top_k: int = 3,
+    tokenizer: str = "bigram",
+    collection_name: str = COLLECTION_NAME,
+    k1: float = 1.5,
+    b: float = 0.75,
+) -> list[dict[str, Any]]:
+    index = _get_bm25_index(collection_name, disease, tokenizer)
+    docs = index["docs"]
+    if not docs:
+        return []
+
+    query_tokens = _tokenize(question, tokenizer=tokenizer)
+    if not query_tokens:
+        return []
+
+    idf = index["idf"]
+    avgdl = index["avgdl"]
+    scored: list[tuple[float, int]] = []
+
+    for i, (tf, dl) in enumerate(zip(index["term_freqs"], index["doc_lens"])):
+        score = 0.0
+        for q_tok in query_tokens:
+            freq = tf.get(q_tok, 0)
+            if freq == 0:
+                continue
+            denom = freq + k1 * (1.0 - b + b * (dl / avgdl))
+            score += idf.get(q_tok, 0.0) * (freq * (k1 + 1.0)) / denom
+        if score > 0.0:
+            scored.append((score, i))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+
+    results = []
+    for score, i in scored[:top_k]:
+        item = dict(docs[i])
+        item["bm25_score"] = score
+        item["similarity"] = score  
+        results.append(item)
+    return results
+
+def _vector_search(
+        question: str,
+        disease=None,
+        top_k: int = 3,
+        collection_name: str = COLLECTION_NAME,
+) -> list[dict[str, Any]]:
+    col = _get_collection(collection_name)
+
     # 1. 질문을 임베딩 벡터로 변환
     response = client.embeddings.create(
         model=MODEL,
@@ -37,13 +159,10 @@ def search_documents(question, disease=None, top_k=3):
     query_embedding = response.data[0].embedding
 
     # 2. 질환 필터 설정
-    where_filter = None
-
-    if disease:
-        where_filter = {"disease": disease}
+    where_filter = {"disease": disease} if disease else None
 
     # 3. 벡터 검색
-    results = collection.query(
+    results = col.query(
         query_embeddings=[query_embedding],
         n_results=top_k,
         where=where_filter,
@@ -67,6 +186,88 @@ def search_documents(question, disease=None, top_k=3):
         })
 
     return documents
+
+def _rrf_fuse(
+    vector_docs: list[dict[str, Any]],
+    bm25_docs: list[dict[str, Any]],
+    top_k: int = 3,
+    rrf_k: int = 60,
+) -> list[dict[str, Any]]:
+    scores: dict[str, float] = {}
+    doc_map: dict[str, dict[str, Any]] = {}
+
+    for rank, doc in enumerate(vector_docs, start=1):
+        cid = doc["chunk_id"]
+        scores[cid] = scores.get(cid, 0.0) + 1.0 / (rrf_k + rank)
+        doc_map[cid] = dict(doc)
+
+    for rank, doc in enumerate(bm25_docs, start=1):
+        cid = doc["chunk_id"]
+        scores[cid] = scores.get(cid, 0.0) + 1.0 / (rrf_k + rank)
+        if cid not in doc_map:
+            doc_map[cid] = dict(doc)
+
+    ranked_ids = sorted(scores.keys(), key=lambda cid: scores[cid], reverse=True)
+
+    fused = []
+    for cid in ranked_ids[:top_k]:
+        item = doc_map[cid]
+        item["rrf_score"] = scores[cid]
+        if "similarity" not in item:
+            item["similarity"] = scores[cid]
+        fused.append(item)
+    return fused
+
+def _ensure_similarity(docs: list[dict]) -> list[dict]:
+    normalized = []
+    for doc in docs:
+        item = dict(doc)
+        if "similarity" not in item:
+            item["similarity"] = float(
+                item.get("rrf_score") or item.get("score") or 0.0
+            )
+        normalized.append(item)
+    return normalized
+
+def search_documents(
+    question: str,
+    disease: Optional[str] = None,
+    top_k: int = 3,
+    mode: str = "hybrid",
+    tokenizer: str = "bigram",
+    collection_name: str = COLLECTION_NAME,
+    candidate_k: int = 50,
+) -> list[dict[str, Any]]:
+    if mode == "vector":
+        return _vector_search(
+            question, disease=disease, top_k=top_k, collection_name=collection_name
+        )
+    if mode == "bm25":
+        return _bm25_search(
+            question,
+            disease=disease,
+            top_k=top_k,
+            tokenizer=tokenizer,
+            collection_name=collection_name,
+        )
+
+    index = _get_bm25_index(collection_name, disease, tokenizer)
+    doc_count = len(index["docs"])
+    if doc_count == 0:
+        return []
+
+    effective_k = min(max(candidate_k, top_k), doc_count)
+    vector_docs = _vector_search(
+        question, disease=disease, top_k=effective_k, collection_name=collection_name
+    )
+    bm25_docs = _bm25_search(
+        question,
+        disease=disease,
+        top_k=effective_k,
+        tokenizer=tokenizer,
+        collection_name=collection_name,
+    )
+    return _rrf_fuse(vector_docs, bm25_docs, top_k=top_k)
 
 
 if __name__ == "__main__":
